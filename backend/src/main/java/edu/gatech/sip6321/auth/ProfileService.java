@@ -31,6 +31,27 @@ public class ProfileService {
         }
     }
 
+    public MemberProfileResponse member(List<String> authorization, String userId) {
+        // Verify the token and the requester's persisted account before looking up a target.
+        me(authorization);
+        UUID target;
+        try {
+            target = UUID.fromString(userId);
+            if (!target.toString().equalsIgnoreCase(userId)) throw ProfileFailure.invalidMemberId();
+        } catch (IllegalArgumentException exception) {
+            throw ProfileFailure.invalidMemberId();
+        }
+        try {
+            return MemberProfileResponse.of(users.getById(target));
+        } catch (AccountNotFoundException exception) {
+            throw ProfileFailure.memberMissing();
+        } catch (DataAccessException
+                | CannotCreateTransactionException
+                | TransactionSystemException exception) {
+            throw ProfileFailure.database();
+        }
+    }
+
     public UUID verifiedUserId(List<String> authorization) {
         if (authorization == null || authorization.size() != 1) {
             throw ProfileFailure.unauthorized();

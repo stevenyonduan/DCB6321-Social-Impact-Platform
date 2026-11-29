@@ -386,3 +386,63 @@ Plan were not fabricated. Frontend checks were not run because no frontend files
 Final focused verification after the test-only cleanup also passed:
 `./mvnw spotless:apply -Ppostgres-it -Dtest='SocialServiceTest,SocialControllerTest,ValidatedImageTest,SupabasePostImageStorageTest' -Dit.test=SocialPersistenceIT verify`
 — 40 ordinary tests plus 12 actual PostgreSQL tests; zero failures/errors/skips, BUILD SUCCESS.
+
+## Member author summaries
+
+All post representations (creation, detail, feed, saved, text edits and image edits) add a shared
+`AuthorSummary` object while retaining `authorId` and every existing response field. For example:
+
+```json
+{
+  "id": "8e6b9c58-2902-46ec-96b0-79433fd53848",
+  "authorId": "b6034174-d377-4ad4-b96a-6777660143e6",
+  "author": {
+    "id": "b6034174-d377-4ad4-b96a-6777660143e6",
+    "firstName": "Jordan",
+    "lastName": "Davis",
+    "avatarUrl": null
+  },
+  "organizationId": null,
+  "textContent": "Volunteering today!",
+  "imageReference": null,
+  "createdAt": "2026-11-29T15:00:00Z",
+  "updatedAt": "2026-11-29T15:00:00Z",
+  "likeCount": 0,
+  "commentCount": 0,
+  "liked": false,
+  "saved": false
+}
+```
+
+Comment creation and comment-list items use the same author shape:
+
+```json
+{
+  "id": "b6306bf1-c2df-48e0-9f72-749b7669cfb7",
+  "postId": "8e6b9c58-2902-46ec-96b0-79433fd53848",
+  "authorId": "b6034174-d377-4ad4-b96a-6777660143e6",
+  "author": {
+    "id": "b6034174-d377-4ad4-b96a-6777660143e6",
+    "firstName": "Jordan",
+    "lastName": "Davis",
+    "avatarUrl": null
+  },
+  "content": "Thank you!",
+  "createdAt": "2026-11-29T15:01:00Z"
+}
+```
+
+JPQL constructor projections join `User` on the existing author UUID foreign key and select only
+id/name/avatar fields for the author DTO in the same SQL statement as posts/comments. No entity
+relationship is lazily loaded and no per-item user lookup runs. A feed or saved page uses one
+requester-account query and one paginated projection query; a comment page adds one post-existence
+projection query. Slice pagination still fetches at most size+1 rows without a count query.
+Ordering, like/save flags, counts, ownership checks and organization filtering retain their contracts.
+Creation flushes then reads the joined projection, as post creation already did. Profile edits appear
+on subsequent reads; author details are not snapshots. Foreign keys prevent dangling authors.
+
+No author email, bio, roles, organization permissions, private activity or session fields are
+serialized. Supplying `author` or `authorId` in writes is rejected. No migrations or new dependencies
+are required. For avatar display restrictions, frontend follow-up and a two-account manual test,
+see [member profiles](PROFILE.md#member-profile-reads). The author reference does not grant Storage
+access; other members' managed photo retrieval remains separate work.

@@ -125,7 +125,8 @@ public class SocialService {
     public PostComment.CommentResponse comment(List<String> headers, UUID id, String content) {
         var user = account(headers);
         lock(id);
-        return comments.saveAndFlush(PostComment.create(id, user, content)).response();
+        var comment = comments.saveAndFlush(PostComment.create(id, user, content));
+        return comments.view(comment.id()).orElseThrow(SocialFailure::commentMissing);
     }
 
     public SocialPage<PostComment.CommentResponse> comments(
@@ -133,12 +134,8 @@ public class SocialService {
         var user = account(headers);
         var pageable = page(page, size);
         view(user, id);
-        var result = comments.findByPostIdOrderByCreatedAtAscIdAsc(id, pageable);
-        return new SocialPage<>(
-                result.getContent().stream().map(PostComment::response).toList(),
-                page,
-                size,
-                result.hasNext());
+        var result = comments.views(id, pageable);
+        return new SocialPage<>(result.getContent(), page, size, result.hasNext());
     }
 
     @Transactional

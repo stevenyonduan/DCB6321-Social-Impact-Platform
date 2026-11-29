@@ -235,3 +235,114 @@ Existing links to the absent `docs/development-decisions.md` and `docs/readiness
 unresolved. Initial sandboxed tests could not attach Mockito or bind loopback ports; verification
 succeeded with test permissions enabled. No live Supabase or Render test was performed, production
 data/settings were untouched, and nothing was committed, pushed, merged, or deployed.
+
+## Member profile reads
+
+`GET /api/users/{userId}` returns a dedicated member DTO to any signed-in application account,
+including organization managers. The same route can read the caller's own member representation.
+`GET /api/users/me`, PATCH and avatar ownership rules retain their existing behavior.
+The server verifies the Supabase Bearer token through `ProfileService`, requires the requester's
+persisted account, then looks up the target in `public.users`. No migration or browser DB grant is needed.
+
+Example HTTP 200 (`Cache-Control: no-store`):
+
+```json
+{
+  "id": "b6034174-d377-4ad4-b96a-6777660143e6",
+  "firstName": "Jordan",
+  "lastName": "Davis",
+  "bio": "Community garden volunteer",
+  "avatarUrl": null
+}
+```
+
+These are the only member fields. Email, global and organization roles, organization association,
+creation timestamp, saved posts, hours and authentication/session information are excluded.
+The explicitly authorized member-read ticket resolves this bounded profile visibility policy;
+broader D02 privacy/authorization decisions remain outside this change. The historically linked
+`docs/development-decisions.md` is absent; its contents are not assumed.
+
+Errors use the existing `{ "code": "...", "message": "..." }` envelope and no-store:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | INVALID_REQUEST | Target is not a canonical UUID (case insensitive) |
+| 401 | UNAUTHORIZED | Missing, malformed, invalid or expired Bearer token; WWW-Authenticate: Bearer |
+| 404 | MEMBER_NOT_FOUND | Target absent: "Member profile is unavailable." |
+| 503 | ACCOUNT_PROVISIONING_REQUIRED | Verified requester has no application account |
+| 503 | ACCOUNT_UNAVAILABLE | Database or transaction unavailable |
+
+Existing 429 AUTH_RATE_LIMITED, 502 AUTH_RESPONSE_INVALID, 503 AUTH_UNAVAILABLE and generic
+500 INTERNAL_ERROR mappings also apply. Authentication and requester verification precede target
+lookup and target UUID validation. Internal exception details are never returned.
+
+### Avatars and frontend compatibility
+
+`avatarUrl` preserves the persisted reference, including null or a legacy external URL. Managed
+photos are **private object references**, such as `profile-avatars/avatars/<userId>/<photoId>.png`,
+not public URLs. Never construct a public Storage URL or place a reference directly in an image src.
+The existing authenticated `GET /api/users/me/avatar` returns only the caller's photo; it cannot
+retrieve another member's avatar. No new member-avatar retrieval capability is introduced here.
+Displaying other members' managed photos requires a separately approved authenticated byte endpoint
+or signed-read mechanism. Until then use initials/fallbacks for other members' managed photos;
+continue using the existing authenticated blob flow for the caller's photo. Legacy external URLs
+retain the existing frontend HTTP(S) validation and no-referrer handling.
+
+Post and comment responses now add `author: { id, firstName, lastName, avatarUrl }`, using one
+shared `AuthorSummary` DTO. Names/references come from current persisted users, never request fields.
+See [social examples and query behavior](SOCIAL_POSTS.md#member-author-summaries).
+The current frontend `src/api/posts.ts` validators tolerate added properties but its TypeScript
+contracts and components must be extended to consume author names and references; this backend
+change does not alter frontend rendering. Keep `authorId` for ownership checks.
+
+### Manual test with two existing development members
+
+Use an explicitly authorized development backend/database with existing V001–V006. Do not rerun
+applied migrations. Start the backend using the existing [setup](../README.md) and server-only
+configuration. Use two existing member accounts A and B, in separate browser sessions or API-client
+environments; obtain each current access token through the existing login flow. Keep tokens private.
+
+1. With A's Bearer token, GET `/api/users/me` to obtain A's UUID; repeat with B for B's UUID.
+2. With A's token, GET `/api/users/<B_UUID>`, then `/api/users/<A_UUID>`. Expect 200 and exactly
+   the five member fields above. Compare B's names/bio/avatar reference with B's own profile.
+3. GET B's member URL without a token and with an invalid token (401). Use A's token with
+   `not-a-uuid` (400) and an unused canonical UUID (404 MEMBER_NOT_FOUND). Check no-store headers.
+4. With A's token, POST `/api/posts` with JSON `{ "textContent": "Member read test A" }`.
+   With B's token, create a second post, then POST `/api/posts/<A_POST_UUID>/comments` with
+   `{ "content": "Member read test B" }`. Confirm each returned author matches its authenticated member.
+5. With A's token, GET `/api/posts?page=0&size=1`, follow subsequent pages, GET B's post detail,
+   PUT `/api/posts/<B_POST_UUID>/like` and `/save`, then GET `/api/users/me/saved-posts`.
+   Confirm B's author, counts and A's like/save flags. GET A's post comments; confirm B's author.
+   With B's token, confirm A's saved post is absent from B's saved list.
+6. With A's token, PATCH A's post text; confirm A's author remains correct. Attempt to PATCH B's
+   post (403). With B's token, PATCH `/api/users/me` using a temporary bio and re-read B as A;
+   confirm the updated bio and restore it. Existing GET/PATCH `/me` still returns the full own DTO.
+7. If B has a managed avatar, confirm the returned value is a private reference and use a fallback
+   when viewing B as A. As B, the existing authenticated `/api/users/me/avatar` still returns bytes.
+8. Remove the test comment as B and the test posts as their owners. Restore any edited profile
+   values. Do not delete accounts or modify unrelated data.
+
+Requester provisioning failures and database outages are exercised automatically with mocks;
+do not disrupt a running database or remove an existing member to simulate them manually.
+
+### Verification — November 29, 2026
+
+Executed with Java 21.0.5:
+
+| Command (from backend) | Result |
+| --- | --- |
+| `./mvnw spotless:apply verify` | BUILD SUCCESS; 594 ordinary tests, zero failures/errors/skips |
+| `./mvnw -Ppostgres-it verify` | BUILD SUCCESS; 594 ordinary tests and 88 PostgreSQL integration tests, zero failures/errors/skips |
+
+The 13 social PostgreSQL tests include mixed persisted authors, all response paths, profile edits,
+privacy, pagination/ordering, interactions and constant SQL statement counts (2 for feed/saved pages,
+3 for comment pages including requester verification). Existing own-profile GET/PATCH and private
+avatar regressions passed. The database tests used disposable PostgreSQL 17 containers, real
+migrations and mocked Supabase Auth/Storage; no live Supabase data or deployment was accessed.
+
+Initial attempts encountered sandbox JVM-attachment restrictions, a corrected Mockito restubbing
+error in a new test, and a stopped Docker daemon. The final successful runs above used Java 21
+outside the sandbox with Docker Desktop running. Frontend checks were not run because no frontend
+files changed. Tracked/staged whitespace checks and new-source review passed; changed files were
+reviewed for credential patterns. New documentation links resolve; the pre-existing missing
+`docs/development-decisions.md` reference remains a repository limitation.

@@ -40,6 +40,14 @@ public final class ProfileFailure extends RuntimeException {
                 400, "INVALID_REQUEST", "Supply only valid firstName, lastName or bio updates.");
     }
 
+    public static ProfileFailure memberMissing() {
+        return new ProfileFailure(404, "MEMBER_NOT_FOUND", "Member profile is unavailable.");
+    }
+
+    public static ProfileFailure invalidMemberId() {
+        return new ProfileFailure(400, "INVALID_REQUEST", "Supply a valid member ID.");
+    }
+
     public static ProfileFailure avatarMissing() {
         return new ProfileFailure(404, "AVATAR_NOT_FOUND", "No stored profile photo was found.");
     }
