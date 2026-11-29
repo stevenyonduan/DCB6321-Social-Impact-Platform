@@ -20,6 +20,16 @@ is historical where superseded by these approved requirements.
 
 ## Relationship diagram
 
+The persistent-follows ticket adds [V010](../backend/db/migrations/V010__create_follows.sql),
+an explicit extension beyond the original thirteen tables: `user_follows(follower_user_id,
+followed_user_id, created_at)` and `organization_follows(follower_user_id, organization_id,
+created_at)`. Both UUID pairs form composite primary keys; both timestamps are NOT NULL
+TIMESTAMPTZ DEFAULT NOW(). All UUIDs are NOT NULL foreign keys with ON UPDATE/DELETE NO ACTION.
+User follows also CHECK that follower and followed differ. Primary keys index outgoing follows;
+reverse target/follower indexes cover incoming lookups. RLS is enabled, PUBLIC/anon/authenticated
+privileges are revoked, and no browser policies are added. These relationships do not alter
+membership, interests, management roles or the original ER diagram. See [follows](../backend/FOLLOWS.md).
+
 ![SIP relational database ER diagram showing the 13 tables, primary and foreign keys, and relationships](design/assets/relational-database-erd.jpeg)
 
 [Open the full-resolution diagram](design/assets/relational-database-erd.jpeg).

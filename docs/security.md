@@ -1,5 +1,17 @@
 # Security and privacy
 
+## Persistent follows
+
+[Follows](../backend/FOLLOWS.md) reuse ProfileService's Supabase verification and persisted account
+lookup on every call. The follower always derives from that account; supplied bodies and query
+parameters are rejected. Target UUIDs are validated and checked for existence. User self-follow
+is forbidden by service and CHECK constraint; composite primary keys and targeted atomic inserts
+prevent duplicates. Deletes match only the caller's pair; status exposes only targetId/following.
+Organization follows grant no membership or management rights. V010 enables RLS and revokes all
+PUBLIC/anon/authenticated privileges without browser policies. Effective backend JDBC grants/RLS
+require operator review. Errors are sanitized, including transaction failures, and responses use
+no-store. NO ACTION FKs preserve parents until an approved deletion workflow removes relationships.
+
 ## Global opportunity discovery
 
 `GET /api/opportunities` verifies the Bearer token and provisioned account through the existing
