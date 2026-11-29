@@ -1632,6 +1632,14 @@ input::placeholder {
 .registered-event-heading h2 {
   margin-top: 4px;
 }
+.event-detail-image:not([hidden]) {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  border-radius: 8px;
+  margin-block: 12px;
+}
 .registered-event-meta {
   margin-block: 18px;
 }

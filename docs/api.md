@@ -1,5 +1,11 @@
 # API and interfaces — Detailed Design Document requirements
 
+## Opportunity photo uploads
+
+Owners and admins can include one optional JPEG or PNG in the existing opportunity publish flow.
+Authenticated members can view the uploaded photo on cards and in event details. See
+[the upload and read contracts](../backend/OPPORTUNITIES.md#opportunity-photo-uploads).
+
 ## Own profile photo
 
 These routes use the verified Bearer identity and the caller's existing application profile.

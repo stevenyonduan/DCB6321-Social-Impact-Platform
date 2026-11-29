@@ -70,10 +70,11 @@ POST checks INTERNAL and start before checking duplication. A manager requesting
 organization's existing event gets 403, without reading its attendees. A nonmanager gets 403
 before event lookup. An empty attendee list is 200, including for an EXTERNAL event.
 
-Personal list example:
+Personal list example. `imageUrl` is null or holds the event photo reference described in
+[the opportunity photo API](OPPORTUNITIES.md#opportunity-photo-uploads).
 
 ```json
-{"items":[{"id":"REGISTRATION_UUID","eventId":"EVENT_UUID","title":"Park cleanup","organizationId":"ORGANIZATION_UUID","eventStart":"2027-01-16T14:00:00Z","eventEnd":"2027-01-16T17:00:00Z","location":"Atlanta","registeredAt":"2026-11-16T18:00:00Z"}],"page":0,"size":20,"hasNext":false}
+{"items":[{"id":"REGISTRATION_UUID","eventId":"EVENT_UUID","title":"Park cleanup","organizationId":"ORGANIZATION_UUID","eventStart":"2027-01-16T14:00:00Z","eventEnd":"2027-01-16T17:00:00Z","location":"Atlanta","imageUrl":null,"registeredAt":"2026-11-16T18:00:00Z"}],"page":0,"size":20,"hasNext":false}
 ```
 
 Attendee list example:

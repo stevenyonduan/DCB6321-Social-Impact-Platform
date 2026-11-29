@@ -1,5 +1,28 @@
 # Opportunity publishing API
 
+## Opportunity photo uploads
+
+Owners and admins can publish with an optional JPEG or PNG photo. The existing JSON POST to
+`/api/organizations/me/opportunities` still accepts events without a photo or with an HTTP(S)
+`imageUrl`. For an upload, use the same URL with `multipart/form-data` and exactly two parts:
+
+- `details` with Content-Type `application/json`, using the same publish fields and a null or
+  omitted `imageUrl`.
+- `image` with the JPEG or PNG file. The file limit is 5 MiB, and the full request limit is
+  5 MiB plus 64 KiB for the details and multipart overhead.
+
+Publication saves the object reference in the existing `events.image_url` column. The upcoming
+and personal registration lists return it as `imageUrl`. Any signed-in application account can
+load a published upload through `GET /api/opportunities/{eventId}/image`; external photo URLs
+remain direct image links. Validation failures return `415 INVALID_IMAGE` or
+`413 REQUEST_TOO_LARGE`. A Storage failure returns `503 STORAGE_UNAVAILABLE` before an event is
+saved. The backend attempts to remove a new upload on transaction rollback.
+
+No SQL migration is required. Before enabling live uploads, create a **private** Supabase Storage
+bucket named `event-images` (or set `SIP_EVENT_STORAGE_BUCKET` to the chosen bucket name). Allow
+`image/jpeg` and `image/png` with a 5 MiB file limit. Reuse `SIP_STORAGE_ENABLED=true` and the
+existing server-side Storage credentials. See [backend environment settings](.env.example).
+
 ## Internal registration extension (V005)
 
 Actual internal registration is now implemented by the backend; this supersedes historical

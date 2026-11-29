@@ -8,10 +8,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import edu.gatech.sip6321.account.UserService;
 import edu.gatech.sip6321.auth.SupabaseAuthClient;
 import edu.gatech.sip6321.organization.OrganizationProvisioningService;
+import edu.gatech.sip6321.social.SocialFailure;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.sql.Timestamp;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import javax.imageio.ImageIO;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,9 +25,11 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
@@ -52,10 +58,12 @@ class OpportunityPersistenceIT {
     @Autowired UserService users;
     @Autowired EventRepository events;
     @Autowired OpportunityService service;
+    @Autowired TransactionTemplate transaction;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @MockitoBean SupabaseAuthClient auth;
     @MockitoBean Clock clock;
+    @MockitoBean OpportunityImageStorage images;
     static final Instant NOW = OpportunityServiceTest.NOW;
     JdbcTemplate jdbc;
     UUID orgA, orgB, managerA, managerB, standard;
@@ -151,6 +159,111 @@ class OpportunityPersistenceIT {
             assertThat(response.get("registrationUrl").asString())
                     .isEqualTo(request.get("registrationUrl").asString());
         return UUID.fromString(response.get("id").asString());
+    }
+
+    private static final String PHOTO_REF =
+            "event-images/events/1f003549-1929-4dca-ae7e-7a8ba24051cb.png";
+
+    private MockMultipartFile photo() throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", bytes);
+        return new MockMultipartFile("image", "park.png", "image/png", bytes.toByteArray());
+    }
+
+    private MockMultipartFile details() {
+        return new MockMultipartFile(
+                "details",
+                "details.json",
+                "application/json",
+                BODY.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void publishesPhotoAndServesItToSignedInMembersOnly() throws Exception {
+        var image = photo();
+        when(images.upload(any())).thenReturn(PHOTO_REF);
+        when(images.download(PHOTO_REF))
+                .thenReturn(new OpportunityImageStorage.Photo(image.getBytes(), "image/png"));
+        var published =
+                mvc.perform(
+                                multipart(POST)
+                                        .file(details())
+                                        .file(image)
+                                        .header("Authorization", "Bearer manager-a"))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.imageUrl").value(PHOTO_REF))
+                        .andReturn();
+        var id =
+                UUID.fromString(
+                        json.readTree(published.getResponse().getContentAsByteArray())
+                                .get("id")
+                                .asString());
+        assertThat(events.findById(id).orElseThrow().response().imageUrl()).isEqualTo(PHOTO_REF);
+        mvc.perform(get(path(orgA)).header("Authorization", "Bearer standard"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].imageUrl").value(PHOTO_REF));
+        var imagePath = "/api/opportunities/" + id + "/image";
+        mvc.perform(get(imagePath)).andExpect(status().isUnauthorized());
+        verify(images, never()).download(any());
+        mvc.perform(get(imagePath).header("Authorization", "Bearer standard"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(image.getBytes()));
+        verify(images, never()).delete(any());
+    }
+
+    @Test
+    void rejectsDeniedInvalidAndFailedUploadsWithoutWritingAnEvent() throws Exception {
+        var photo = photo();
+        mvc.perform(
+                        multipart(POST)
+                                .file(details())
+                                .file(photo)
+                                .header("Authorization", "Bearer standard"))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        multipart(POST)
+                                .file(details())
+                                .file(photo)
+                                .file(photo)
+                                .header("Authorization", "Bearer manager-a"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(multipart(POST).file(details()).header("Authorization", "Bearer manager-a"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(
+                        multipart(POST)
+                                .file(details())
+                                .file(
+                                        new MockMultipartFile(
+                                                "image", "fake.png", "image/png", new byte[] {1}))
+                                .header("Authorization", "Bearer manager-a"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("INVALID_IMAGE"));
+        verifyNoInteractions(images);
+        when(images.upload(any())).thenThrow(SocialFailure.storage());
+        mvc.perform(
+                        multipart(POST)
+                                .file(details())
+                                .file(photo)
+                                .header("Authorization", "Bearer manager-a"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("STORAGE_UNAVAILABLE"));
+        assertThat(events.count()).isZero();
+    }
+
+    @Test
+    void removesAnUploadWhenTheEventTransactionRollsBack() throws Exception {
+        var photo = photo();
+        when(images.upload(any())).thenReturn(PHOTO_REF);
+        var input = json.readValue(BODY, PublishOpportunityRequest.class);
+        transaction.executeWithoutResult(
+                status -> {
+                    service.publishWithImage(List.of("Bearer manager-a"), input, photo);
+                    status.setRollbackOnly();
+                });
+        assertThat(events.count()).isZero();
+        verify(images).delete(PHOTO_REF);
     }
 
     @Test

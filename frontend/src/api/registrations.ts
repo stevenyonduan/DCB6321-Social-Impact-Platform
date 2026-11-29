@@ -85,11 +85,13 @@ export type MyRegistration = Registration & {
   eventStart: string;
   eventEnd: string;
   location: string;
+  imageUrl?: string | null;
 };
 
 function isMyRegistration(value: unknown): value is MyRegistration {
   return (
     object(value) &&
+    (value.imageUrl == null || typeof value.imageUrl === 'string') &&
     [value.eventId, value.organizationId, value.title, value.location].every(
       (field) => typeof field === 'string' && field.length > 0,
     ) &&

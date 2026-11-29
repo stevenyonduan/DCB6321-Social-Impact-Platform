@@ -56,13 +56,17 @@ public class Event {
 
     protected Event() {}
 
-    static Event create(UUID organizationId, UUID creatorId, PublishOpportunityRequest request) {
+    static Event create(
+            UUID organizationId,
+            UUID creatorId,
+            PublishOpportunityRequest request,
+            String imageUrl) {
         var event = new Event();
         event.organizationId = organizationId;
         event.creatorId = creatorId;
         event.title = request.title();
         event.description = request.description();
-        event.imageUrl = request.imageUrl();
+        event.imageUrl = imageUrl;
         event.eventStart = request.eventStart();
         event.eventEnd = request.eventEnd();
         event.location = request.location();

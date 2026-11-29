@@ -1026,6 +1026,174 @@ describe('organization opportunities', () => {
     },
   );
 
+  it.each([
+    {
+      status: 503,
+      code: 'STORAGE_UNAVAILABLE',
+      message: 'Photo upload is temporarily unavailable',
+    },
+    {
+      status: 415,
+      code: 'UNSUPPORTED_MEDIA_TYPE',
+      message: 'This server doesn’t support opportunity photo uploads yet',
+    },
+    {
+      status: 0,
+      code: '',
+      message: 'We couldn’t tell whether the opportunity was published',
+    },
+  ])(
+    'keeps the photo and event draft retryable after a publish failure ($status)',
+    async ({ status, code, message }) => {
+      restore();
+      window.history.replaceState(null, '', organizationPath);
+      const preview = 'blob:test-event-photo';
+      const revoke = vi.fn();
+      vi.stubGlobal(
+        'URL',
+        class extends URL {
+          static createObjectURL = vi.fn(() => preview);
+          static revokeObjectURL = revoke;
+        },
+      );
+      const publishedOpportunity = {
+        ...opportunity,
+        imageUrl:
+          'event-images/events/1f003549-1929-4dca-ae7e-7a8ba24051cb.png',
+      };
+      const imagePath = `/api/opportunities/${opportunity.id}/image`;
+      const uploads: FormData[] = [];
+      vi.mocked(fetch).mockImplementation(async (url, options) => {
+        if (url === '/api/users/me')
+          return json({
+            ...profile,
+            organizationId,
+            organizationRole: 'OWNER',
+          });
+        if (url === feedPath) return json(emptyFeed);
+        if (url === opportunityPath)
+          return json({
+            ...emptyOpportunities,
+            items: uploads.length === 2 ? [publishedOpportunity] : [],
+          });
+        if (url === imagePath)
+          return new Response(new Blob(['photo'], { type: 'image/png' }), {
+            headers: { 'Content-Type': 'image/png' },
+          });
+        if (options?.method === 'POST' && options.body instanceof FormData) {
+          uploads.push(options.body);
+          if (uploads.length === 1) {
+            if (status === 0) throw new TypeError('Failed to fetch');
+            return json({ code }, status);
+          }
+          return json(publishedOpportunity, 201);
+        }
+        return json(organization);
+      });
+
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByText('No upcoming opportunities yet.');
+      await user.click(
+        screen.getByRole('button', { name: 'Publish opportunity' }),
+      );
+      const dialog = within(
+        screen.getByRole('dialog', { name: 'Publish opportunity' }),
+      );
+      await user.type(dialog.getByLabelText('Title'), opportunity.title);
+      await user.type(
+        dialog.getByLabelText('Description'),
+        opportunity.description,
+      );
+      await user.type(dialog.getByLabelText('Location'), opportunity.location);
+      await user.click(dialog.getByRole('radio', { name: 'External' }));
+      await user.type(
+        dialog.getByLabelText('Registration URL'),
+        opportunity.registrationUrl,
+      );
+      fireEvent.change(dialog.getByLabelText('Start date and time'), {
+        target: { value: start },
+      });
+      fireEvent.change(dialog.getByLabelText('End date and time'), {
+        target: { value: end },
+      });
+      const file = new File(['photo'], 'park.png', { type: 'image/png' });
+      await user.upload(dialog.getByLabelText('Add photo (optional)'), file);
+      expect(
+        dialog.getByAltText('Selected event photo preview').getAttribute('src'),
+      ).toBe(preview);
+
+      const submit = dialog.getByRole('button', {
+        name: 'Publish opportunity',
+      });
+      await user.click(submit);
+      expect((await dialog.findByRole('alert')).textContent).toContain(message);
+      expect((submit as HTMLButtonElement).disabled).toBe(false);
+      const check = dialog.queryByRole('button', {
+        name: 'Check for publication',
+      });
+      if (status === 0) {
+        await user.click(check!);
+        expect((await dialog.findByRole('status')).textContent).toContain(
+          'No matching opportunity is currently listed',
+        );
+        expect(uploads).toHaveLength(1);
+      } else {
+        expect(check).toBeNull();
+      }
+      expect(dialog.getByLabelText<HTMLInputElement>('Title').value).toBe(
+        opportunity.title,
+      );
+      expect(dialog.getByAltText('Selected event photo preview')).toBeTruthy();
+      await user.click(submit);
+
+      await screen.findByText('Opportunity published.');
+      await waitFor(() => {
+        expect(
+          screen
+            .getByRole('heading', { name: opportunity.title })
+            .closest('li')
+            ?.querySelector('img')
+            ?.getAttribute('src'),
+        ).toBe(preview);
+      });
+      expect(uploads.map((upload) => upload.get('image'))).toEqual([
+        file,
+        file,
+      ]);
+      expect(uploads[1].get('details')).toMatchObject({
+        type: 'application/json',
+      });
+      expect(fetch).toHaveBeenCalledWith(
+        imagePath,
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer access-token',
+          }),
+        }),
+      );
+      expect(revoke).toHaveBeenCalledWith(preview);
+
+      act(() => {
+        window.history.pushState(null, '', '/home');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      const open = await screen.findByRole('button', {
+        name: `Take a look at ${opportunity.title}`,
+      });
+      await waitFor(() => {
+        expect(
+          open.closest('article')?.querySelector('img')?.getAttribute('src'),
+        ).toBe(preview);
+      });
+      await user.click(open);
+      const details = screen.getByRole('dialog', { name: opportunity.title });
+      await waitFor(() => {
+        expect(details.querySelector('img')?.getAttribute('src')).toBe(preview);
+      });
+    },
+  );
+
   it('shows a read-only list to a regular user and loads the next page', async () => {
     restore();
     window.history.replaceState(null, '', organizationPath);

@@ -4,6 +4,10 @@ import type { Opportunity } from '../api/opportunities';
 import { isOrganizationPage } from '../navigation';
 import { EventAttendees, type AttendeeAccess } from './EventAttendees';
 import { PageLink } from './PageLink';
+import {
+  OpportunityImage,
+  type OpportunityImageProps,
+} from './OpportunityImage';
 
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
@@ -15,6 +19,7 @@ const dateAndTime = new Intl.DateTimeFormat(undefined, {
 export function EventDetailsDialog({
   event,
   description,
+  image,
   showDescription = true,
   status,
   busy = false,
@@ -27,6 +32,7 @@ export function EventDetailsDialog({
     'title' | 'location' | 'eventStart' | 'eventEnd' | 'organizationId'
   >;
   description?: string | null;
+  image?: OpportunityImageProps;
   showDescription?: boolean;
   status?: string;
   busy?: boolean;
@@ -75,6 +81,7 @@ export function EventDetailsDialog({
           <X aria-hidden="true" />
         </button>
       </div>
+      {image && <OpportunityImage {...image} className="event-detail-image" />}
       <ul className="registered-event-meta">
         <li>
           <CalendarDays aria-hidden="true" />
