@@ -105,9 +105,14 @@ Only return public profile fields approved by the team; email, saved items, priv
 ## Files and transport
 
 Managed profile photos are stored in a dedicated private Storage bucket (bounded D06 decision).
-The avatar API derives the owner and Storage object namespace from the verified session. The
-backend reads the current photo for that account and restricts deletion to managed references
-in the same namespace. Account owners can replace or clear their own photo; failed replacements
+Avatar writes derive the owner and Storage object namespace from the verified session.
+`GET /api/users/{userId}/avatar` allows any verified, provisioned application member to read another
+member's uploaded profile photo: the backend retrieves the target through UserService, checks the
+persisted reference with `ProfileAvatarStorage.owns(targetId, reference)`, and downloads privately.
+Client parameters cannot select arbitrary Storage objects, buckets or external URLs. Responses
+contain only image bytes with no-store and nosniff, never Storage credentials or public/signed URLs.
+The own-photo GET shortcut and deletion restrictions to the caller's managed namespace remain.
+Account owners can replace or clear their own photo; failed replacements
 preserve the current reference. The cleanup callbacks may leave orphans if Storage is unavailable
 or the transaction outcome cannot be determined. See the [avatar API contract](api.md#own-profile-photo).
 

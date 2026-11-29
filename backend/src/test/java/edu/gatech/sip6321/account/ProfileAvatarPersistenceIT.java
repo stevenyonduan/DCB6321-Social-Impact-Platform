@@ -140,6 +140,50 @@ class ProfileAvatarPersistenceIT {
     }
 
     @Test
+    void provisionedMemberReadsAnotherMembersPersistedAvatarWithoutChangingAccounts()
+            throws Exception {
+        UUID other = account();
+        String path = "/api/users/" + other + "/avatar";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/users/not-a-uuid/avatar").header("Authorization", TOKEN))
+                .andExpect(status().isBadRequest());
+        mvc.perform(
+                        get("/api/users/" + UUID.randomUUID() + "/avatar")
+                                .header("Authorization", TOKEN))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
+        mvc.perform(get(path).header("Authorization", TOKEN))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("AVATAR_NOT_FOUND"));
+        String otherReference =
+                "profile-avatars/avatars/" + other + "/" + UUID.randomUUID() + ".png";
+        jdbc.update("UPDATE public.users SET avatar_url=? WHERE id=?", otherReference, other);
+        var before = jdbc.queryForList("SELECT * FROM public.users ORDER BY id");
+        when(storage.owns(other, otherReference)).thenReturn(true);
+        when(storage.download(other, otherReference))
+                .thenReturn(new ProfileAvatarService.Photo(png, "image/png"));
+        mvc.perform(
+                        get(path)
+                                .header("Authorization", TOKEN)
+                                .param("reference", reference())
+                                .param("userId", user.toString()))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(png))
+                .andExpect(content().contentType("image/png"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+        assertThat(jdbc.queryForList("SELECT * FROM public.users ORDER BY id")).isEqualTo(before);
+        verify(storage).download(other, otherReference);
+        clearInvocations(storage);
+        // A persisted reference in a different member's namespace must never be downloaded.
+        jdbc.update("UPDATE public.users SET avatar_url=? WHERE id=?", otherReference, user);
+        mvc.perform(get("/api/users/" + user + "/avatar").header("Authorization", TOKEN))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("AVATAR_NOT_FOUND"));
+        verify(storage, never()).download(any(), any());
+    }
+
+    @Test
     void failedStorageUploadAndLegacyReferencesKeepTheirExistingSemantics() throws Exception {
         String legacy = "https://example.test/legacy-avatar.png";
         jdbc.update("UPDATE public.users SET avatar_url=? WHERE id=?", legacy, user);
