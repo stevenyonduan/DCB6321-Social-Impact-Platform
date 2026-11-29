@@ -19,15 +19,32 @@ export type PublishOpportunityInput = {
   registrationUrl: string | null;
 };
 
-export type Opportunity = PublishOpportunityInput & {
+type OpportunityCard = PublishOpportunityInput & {
   id: string;
   organizationId: string;
+};
+
+export type Opportunity = OpportunityCard & {
   creatorId: string;
   createdAt: string;
 };
 
-type OpportunityPage = {
-  items: Opportunity[];
+export type GlobalOpportunity = OpportunityCard & { organizationName: string };
+
+export type OpportunityFilters = {
+  startDate: string;
+  endDate: string;
+  interestIds: string[];
+};
+
+export const emptyOpportunityFilters: OpportunityFilters = {
+  startDate: '',
+  endDate: '',
+  interestIds: [],
+};
+
+type OpportunityPage<T> = {
+  items: T[];
   page: number;
   size: number;
   hasNext: boolean;
@@ -45,17 +62,13 @@ export function opportunityWebUrl(value: string | null) {
   }
 }
 
-function isOpportunity(
-  value: unknown,
-  organizationId: string,
-): value is Opportunity {
+function isOpportunityCard(value: unknown): value is OpportunityCard {
   return (
     object(value) &&
-    value.organizationId === organizationId &&
-    ['id', 'creatorId', 'title', 'description', 'location'].every(
+    ['id', 'organizationId', 'title', 'description', 'location'].every(
       (key) => typeof value[key] === 'string' && value[key].length > 0,
     ) &&
-    ['eventStart', 'eventEnd', 'createdAt'].every(
+    ['eventStart', 'eventEnd'].every(
       (key) =>
         typeof value[key] === 'string' &&
         Number.isFinite(Date.parse(value[key])),
@@ -65,6 +78,67 @@ function isOpportunity(
       value.registrationUrl === null) ||
       (value.registrationType === 'EXTERNAL' &&
         typeof value.registrationUrl === 'string'))
+  );
+}
+
+function isOpportunity(
+  value: unknown,
+  organizationId: string,
+): value is Opportunity {
+  return (
+    object(value) &&
+    typeof value.creatorId === 'string' &&
+    value.creatorId.length > 0 &&
+    typeof value.createdAt === 'string' &&
+    Number.isFinite(Date.parse(value.createdAt)) &&
+    isOpportunityCard(value) &&
+    value.organizationId === organizationId
+  );
+}
+
+function isGlobalOpportunity(value: unknown): value is GlobalOpportunity {
+  return (
+    object(value) &&
+    typeof value.organizationName === 'string' &&
+    value.organizationName.trim().length > 0 &&
+    isOpportunityCard(value)
+  );
+}
+
+function isOpportunityPage<T>(
+  value: unknown,
+  page: number,
+  isItem: (item: unknown) => item is T,
+): value is OpportunityPage<T> {
+  return (
+    object(value) &&
+    value.page === page &&
+    value.size === 20 &&
+    typeof value.hasNext === 'boolean' &&
+    Array.isArray(value.items) &&
+    value.items.every(isItem)
+  );
+}
+
+export function listGlobalOpportunities(
+  page: number,
+  filters: OpportunityFilters,
+  token: string,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({ page: String(page), size: '20' });
+  if (filters.startDate) query.set('startDate', filters.startDate);
+  if (filters.endDate) query.set('endDate', filters.endDate);
+  if (filters.interestIds.length)
+    query.set('interestIds', filters.interestIds.join(','));
+  return request(
+    `/opportunities?${query}`,
+    {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    },
+    (value): value is OpportunityPage<GlobalOpportunity> =>
+      isOpportunityPage(value, page, isGlobalOpportunity),
+    signal,
   );
 }
 
@@ -79,13 +153,10 @@ export function listOpportunities(
     {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     },
-    (value): value is OpportunityPage =>
-      object(value) &&
-      value.page === page &&
-      value.size === 20 &&
-      typeof value.hasNext === 'boolean' &&
-      Array.isArray(value.items) &&
-      value.items.every((item: unknown) => isOpportunity(item, id)),
+    (value): value is OpportunityPage<Opportunity> =>
+      isOpportunityPage(value, page, (item): item is Opportunity =>
+        isOpportunity(item, id),
+      ),
     signal,
   );
 }

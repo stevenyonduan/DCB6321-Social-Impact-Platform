@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Clock, MapPin } from 'lucide-react';
+import { ArrowUpRight, Clock, MapPin, SlidersHorizontal } from 'lucide-react';
 import { ApiError } from '../api/auth';
+import { loadInterestCatalog, type Interest } from '../api/interests';
 import { canEditOrganization } from '../api/organizations';
 import {
-  listOpportunities,
+  emptyOpportunityFilters,
+  listGlobalOpportunities,
   opportunityWebUrl,
-  type Opportunity,
+  type GlobalOpportunity,
+  type OpportunityFilters,
 } from '../api/opportunities';
 import type { CommunityAccount } from './CommunityPost';
 import { EventDetailsDialog } from './EventDetailsDialog';
 import { InternalRegistration } from './InternalRegistration';
 import { OpportunityImage } from './OpportunityImage';
+import { OpportunityFilterDialog } from './OpportunityFilterDialog';
+import { isOrganizationPage } from '../navigation';
+import { PageLink } from './PageLink';
 
 const dateAndTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -18,49 +24,34 @@ const dateAndTime = new Intl.DateTimeFormat(undefined, {
 });
 
 export function HomeOpportunities({ account }: { account: CommunityAccount }) {
-  const organizationId = account.profile.organizationId;
-  return (
-    <section className="event-column" aria-labelledby="opportunities-title">
-      <div className="column-heading">
-        <h2 id="opportunities-title">Upcoming opportunities</h2>
-        <MapPin aria-hidden="true" />
-      </div>
-      {organizationId ? (
-        <OrganizationEvents
-          key={organizationId}
-          organizationId={organizationId}
-          account={account}
-        />
-      ) : (
-        <p className="profile-empty">No upcoming opportunities yet.</p>
-      )}
-    </section>
-  );
-}
-
-function OrganizationEvents({
-  organizationId,
-  account,
-}: {
-  organizationId: string;
-  account: CommunityAccount;
-}) {
   const { accessToken, onUnauthorized } = account;
-  const [query, setQuery] = useState({ page: 0 });
+  const [query, setQuery] = useState({
+    page: 0,
+    filters: emptyOpportunityFilters,
+  });
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [catalog, setCatalog] = useState<Interest[] | 'error' | 'retrying'>();
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const { filters } = query;
+  const filtered = Boolean(
+    filters.startDate || filters.endDate || filters.interestIds.length,
+  );
   const [result, setResult] = useState<{
     query: typeof query;
-    data?: Awaited<ReturnType<typeof listOpportunities>>;
+    data?: Awaited<ReturnType<typeof listGlobalOpportunities>>;
+    invalidInterest?: boolean;
   }>();
-  const [selected, setSelected] = useState<Opportunity>();
+  const [selected, setSelected] = useState<GlobalOpportunity>();
   const trigger = useRef<HTMLButtonElement>(null);
   const current = result?.query === query ? result : undefined;
   const data = current?.data;
 
   useEffect(() => {
     const controller = new AbortController();
-    void listOpportunities(
-      organizationId,
+    void listGlobalOpportunities(
       query.page,
+      query.filters,
       accessToken,
       controller.signal,
     ).then(
@@ -72,70 +63,144 @@ function OrganizationEvents({
         if (controller.signal.aborted) return;
         if (failure instanceof ApiError && failure.status === 401)
           onUnauthorized();
-        else setResult({ query });
+        else
+          setResult({
+            query,
+            invalidInterest:
+              failure instanceof ApiError &&
+              failure.code === 'UNKNOWN_INTEREST',
+          });
       },
     );
     return () => controller.abort();
-  }, [accessToken, onUnauthorized, organizationId, query]);
+  }, [accessToken, onUnauthorized, query]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadInterestCatalog(accessToken, controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted) setCatalog(items);
+      },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return;
+        if (failure instanceof ApiError && failure.status === 401)
+          onUnauthorized();
+        else setCatalog('error');
+      },
+    );
+    return () => controller.abort();
+  }, [accessToken, catalogAttempt, onUnauthorized]);
 
   const registration = selected && opportunityWebUrl(selected.registrationUrl);
 
+  function closeFilters() {
+    setFilterOpen(false);
+    requestAnimationFrame(() => filterButton.current?.focus());
+  }
+
+  function applyFilters(next: OpportunityFilters) {
+    setQuery({ page: 0, filters: next });
+    closeFilters();
+  }
+
   return (
-    <>
+    <section className="event-column" aria-labelledby="opportunities-title">
+      <div className="column-heading">
+        <h2 id="opportunities-title">Upcoming opportunities</h2>
+        <button
+          className="button dialog-cancel opportunity-filter-trigger"
+          type="button"
+          ref={filterButton}
+          aria-haspopup="dialog"
+          onClick={() => setFilterOpen(true)}
+        >
+          <SlidersHorizontal aria-hidden="true" />{' '}
+          {filterOpen && catalog === undefined
+            ? 'Loading filters…'
+            : filtered
+              ? 'Filters (active)'
+              : 'Filters'}
+        </button>
+      </div>
       {!current && <p role="status">Loading opportunities…</p>}
       {current && !data && (
         <div className="profile-card post-load-error">
-          <p role="alert">Couldn’t load opportunities.</p>
+          <p role="alert">
+            {current.invalidInterest
+              ? 'An interest is no longer available. Update or clear your filters.'
+              : 'Couldn’t load opportunities.'}
+          </p>
           <button
             className="button dialog-cancel"
             type="button"
-            onClick={() => setQuery({ page: query.page })}
+            onClick={() =>
+              current.invalidInterest
+                ? setFilterOpen(true)
+                : setQuery({ ...query })
+            }
           >
-            Try again
+            {current.invalidInterest ? 'Update filters' : 'Try again'}
           </button>
         </div>
       )}
       {data &&
         (data.items.length ? (
           <div className="opportunity-list">
-            {data.items.map((event) => (
-              <article className="opportunity-card" key={event.id}>
-                <OpportunityImage
-                  eventId={event.id}
-                  imageUrl={event.imageUrl}
-                  accessToken={accessToken}
-                  className="home-opportunity-image"
-                />
-                <div className="opportunity-body">
-                  <h3>{event.title}</h3>
-                  <p className="event-meta">
-                    <MapPin aria-hidden="true" />
-                    {event.location}
-                  </p>
-                  <p className="event-meta">
-                    <Clock aria-hidden="true" />
-                    <time dateTime={event.eventStart}>
-                      {dateAndTime.format(new Date(event.eventStart))}
-                    </time>
-                  </p>
-                  <button
-                    type="button"
-                    aria-label={`Take a look at ${event.title}`}
-                    onClick={(click) => {
-                      trigger.current = click.currentTarget;
-                      setSelected(event);
-                    }}
-                  >
-                    Take a look <ArrowUpRight aria-hidden="true" />
-                  </button>
-                </div>
-              </article>
-            ))}
+            {data.items.map((event) => {
+              const organizer = `organizations/${event.organizationId}`;
+              return (
+                <article className="opportunity-card" key={event.id}>
+                  <OpportunityImage
+                    eventId={event.id}
+                    imageUrl={event.imageUrl}
+                    accessToken={accessToken}
+                    className="home-opportunity-image"
+                  />
+                  <div className="opportunity-body">
+                    <h3>{event.title}</h3>
+                    <p className="event-organizer">
+                      {isOrganizationPage(organizer) ? (
+                        <PageLink
+                          className="profile-name-link"
+                          page={organizer}
+                        >
+                          {event.organizationName}
+                        </PageLink>
+                      ) : (
+                        event.organizationName
+                      )}
+                    </p>
+                    <p className="event-meta">
+                      <MapPin aria-hidden="true" />
+                      {event.location}
+                    </p>
+                    <p className="event-meta">
+                      <Clock aria-hidden="true" />
+                      <time dateTime={event.eventStart}>
+                        {dateAndTime.format(new Date(event.eventStart))}
+                      </time>
+                    </p>
+                    <button
+                      type="button"
+                      aria-label={`Take a look at ${event.title}`}
+                      onClick={(click) => {
+                        trigger.current = click.currentTarget;
+                        setSelected(event);
+                      }}
+                    >
+                      Take a look <ArrowUpRight aria-hidden="true" />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         ) : (
           <p className="profile-empty">
             {data.page === 0
-              ? 'No upcoming opportunities yet.'
+              ? filtered
+                ? 'No upcoming opportunities match your filters.'
+                : 'No upcoming opportunities yet.'
               : 'No opportunities on this page.'}
           </p>
         ))}
@@ -145,7 +210,7 @@ function OrganizationEvents({
             className="button dialog-cancel"
             type="button"
             disabled={data.page === 0}
-            onClick={() => setQuery({ page: data.page - 1 })}
+            onClick={() => setQuery({ ...query, page: data.page - 1 })}
           >
             Previous
           </button>
@@ -153,11 +218,23 @@ function OrganizationEvents({
             className="button dialog-cancel"
             type="button"
             disabled={!data.hasNext || data.page === 10_000}
-            onClick={() => setQuery({ page: data.page + 1 })}
+            onClick={() => setQuery({ ...query, page: data.page + 1 })}
           >
             Next
           </button>
         </nav>
+      )}
+      {filterOpen && catalog !== undefined && (
+        <OpportunityFilterDialog
+          filters={filters}
+          catalog={catalog}
+          onRetryCatalog={() => {
+            setCatalog('retrying');
+            setCatalogAttempt((value) => value + 1);
+          }}
+          onClose={closeFilters}
+          onApply={applyFilters}
+        />
       )}
       {selected && (
         <EventDetailsDialog
@@ -204,6 +281,6 @@ function OrganizationEvents({
           )}
         </EventDetailsDialog>
       )}
-    </>
+    </section>
   );
 }
