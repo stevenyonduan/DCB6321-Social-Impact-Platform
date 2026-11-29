@@ -6,6 +6,20 @@ Owners and admins can include one optional JPEG or PNG in the existing opportuni
 Authenticated members can view the uploaded photo on cards and in event details. See
 [the upload and read contracts](../backend/OPPORTUNITIES.md#opportunity-photo-uploads).
 
+## Member profiles and social authors
+
+`GET /api/users/{userId}` requires a valid Supabase Bearer token and an existing requester account.
+It returns only `id`, `firstName`, `lastName`, `bio` and `avatarUrl`, with `Cache-Control: no-store`.
+Missing targets return 404 `MEMBER_NOT_FOUND`; missing requester accounts and database outages retain
+separate 503 codes. Existing `/me` reads and edits retain their contract.
+[Full member examples, errors, avatar restrictions and manual tests](../backend/PROFILE.md#member-profile-reads).
+
+Every post and comment response adds `author: { id, firstName, lastName, avatarUrl }`, preserving
+`authorId`. Author fields come from joined persisted users without per-item queries; pagination and
+ordering are preserved. [Full examples and performance](../backend/SOCIAL_POSTS.md#member-author-summaries).
+Managed avatars remain private references. Reading another member's photo needs a separate approved
+retrieval capability; use a fallback until then.
+
 ## Own profile photo
 
 These routes use the verified Bearer identity and the caller's existing application profile.

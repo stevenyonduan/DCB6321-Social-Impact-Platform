@@ -26,7 +26,19 @@ class SocialServiceTest {
                     auth, posts, comments, interactions, storage, Clock.fixed(NOW, ZoneOffset.UTC));
     Post p = mock(Post.class);
     PostResponse response =
-            new PostResponse(ID, USER, null, "Hello", null, NOW, NOW, 0, 0, false, false);
+            new PostResponse(
+                    ID,
+                    USER,
+                    new AuthorSummary(USER, "First", "Last", null),
+                    null,
+                    "Hello",
+                    null,
+                    NOW,
+                    NOW,
+                    0,
+                    0,
+                    false,
+                    false);
 
     @BeforeEach
     void setup() {

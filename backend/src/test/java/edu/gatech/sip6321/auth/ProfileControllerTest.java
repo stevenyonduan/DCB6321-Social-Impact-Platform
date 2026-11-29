@@ -213,6 +213,87 @@ class ProfileControllerTest {
         verifyNoInteractions(auth, users);
     }
 
+    @Test
+    void memberReadsOtherAndOwnWithExactAllowlist() throws Exception {
+        UUID other = UUID.randomUUID();
+        var target = mock(User.class);
+        when(target.getId()).thenReturn(other);
+        when(target.getFirstName()).thenReturn("Jordan");
+        when(target.getLastName()).thenReturn("Davis");
+        when(target.getBio()).thenReturn("Gardens");
+        when(target.getAvatarUrl()).thenReturn("profile-avatars/avatars/" + other + "/photo.png");
+        when(users.getById(other)).thenReturn(target);
+        for (UUID id : new UUID[] {other, ID}) {
+            var result =
+                    mvc.perform(get("/api/users/" + id).header("Authorization", "Bearer " + TOKEN))
+                            .andExpect(status().isOk())
+                            .andExpect(header().string("Cache-Control", "no-store"))
+                            .andExpect(jsonPath("$.id").value(id.toString()))
+                            .andExpect(
+                                    jsonPath("$.firstName")
+                                            .value(id.equals(ID) ? "Test" : "Jordan"))
+                            .andExpect(
+                                    jsonPath("$.lastName")
+                                            .value(id.equals(ID) ? "Student" : "Davis"))
+                            .andReturn();
+            if (id.equals(other)) {
+                var body = json.readTree(result.getResponse().getContentAsString());
+                assertThat(body.path("bio").asText()).isEqualTo("Gardens");
+                assertThat(body.path("avatarUrl").asText())
+                        .isEqualTo("profile-avatars/avatars/" + other + "/photo.png");
+            }
+            assertThat(json.readTree(result.getResponse().getContentAsString()).propertyNames())
+                    .containsExactlyInAnyOrder("id", "firstName", "lastName", "bio", "avatarUrl");
+        }
+    }
+
+    @Test
+    void memberErrorsDistinguishRequesterTargetAndDatabase() throws Exception {
+        UUID target = UUID.randomUUID();
+        when(users.getById(target)).thenThrow(new AccountNotFoundException());
+        mvc.perform(get("/api/users/" + target).header("Authorization", "Bearer " + TOKEN))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Member profile is unavailable."));
+        doThrow(new DataAccessResourceFailureException("secret SQL")).when(users).getById(target);
+        mvc.perform(get("/api/users/" + target).header("Authorization", "Bearer " + TOKEN))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_UNAVAILABLE"));
+        when(users.getById(ID)).thenThrow(new AccountNotFoundException());
+        clearInvocations(users);
+        mvc.perform(get("/api/users/" + target).header("Authorization", "Bearer " + TOKEN))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_PROVISIONING_REQUIRED"));
+        verify(users, never()).getById(target);
+    }
+
+    @Test
+    void memberRejectsMissingInvalidAndExpiredTokensBeforeTargetLookup() throws Exception {
+        for (String credential :
+                new String[] {"", "Basic bad", "Bearer one two", "Bearer expired"}) {
+            doThrow(ProfileFailure.unauthorized()).when(auth).verifyAccessToken("expired");
+            var request = get("/api/users/" + UUID.randomUUID());
+            if (!credential.isEmpty()) request.header("Authorization", credential);
+            mvc.perform(request)
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(header().string("WWW-Authenticate", "Bearer"))
+                    .andExpect(header().string("Cache-Control", "no-store"));
+        }
+        verifyNoInteractions(users);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "1-1-1-1-1"})
+    void memberRejectsMalformedIds(String id) throws Exception {
+        mvc.perform(get("/api/users/" + id).header("Authorization", "Bearer " + TOKEN))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        verify(users).getById(ID);
+        verifyNoMoreInteractions(users);
+    }
+
     private void unauthorized(String header) throws Exception {
         var request = get("/api/users/me");
         if (header != null) request.header("Authorization", header);

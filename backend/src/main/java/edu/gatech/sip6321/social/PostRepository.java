@@ -13,8 +13,8 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
         (select count(i) from PostInteraction i where i.postId=p.id and i.interactionType='LIKE'),
         (select count(c) from PostComment c where c.postId=p.id),
         (select count(i) from PostInteraction i where i.postId=p.id and i.userId=:user and i.interactionType='LIKE') > 0,
-        (select count(i) from PostInteraction i where i.postId=p.id and i.userId=:user and i.interactionType='SAVE') > 0)
-        from Post p
+        (select count(i) from PostInteraction i where i.postId=p.id and i.userId=:user and i.interactionType='SAVE') > 0, a.firstName,a.lastName,a.avatarUrl)
+        from Post p join User a on a.id=p.authorId
         """;
 
     @Query(VIEW + " where p.organizationId is null order by p.createdAt desc,p.id desc")

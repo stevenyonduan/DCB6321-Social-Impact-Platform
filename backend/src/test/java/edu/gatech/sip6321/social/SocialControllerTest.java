@@ -35,6 +35,7 @@ import org.springframework.test.web.servlet.MockMvc;
 })
 class SocialControllerTest {
     @Autowired MockMvc mvc;
+    @Autowired tools.jackson.databind.ObjectMapper json;
     @MockitoBean SupabaseAuthClient auth;
     @MockitoBean UserService users;
     @MockitoBean PostRepository posts;
@@ -64,6 +65,7 @@ class SocialControllerTest {
                                 new PostResponse(
                                         id,
                                         user,
+                                        new AuthorSummary(user, "First", "Last", null),
                                         null,
                                         "Hello",
                                         null,
@@ -87,6 +89,11 @@ class SocialControllerTest {
                                 .content("{\"textContent\":\"Hello\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.authorId").value(user.toString()))
+                .andExpect(jsonPath("$.author.id").value(user.toString()))
+                .andExpect(jsonPath("$.author.firstName").value("First"))
+                .andExpect(jsonPath("$.author.email").doesNotExist())
+                .andExpect(jsonPath("$.author.role").doesNotExist())
+                .andExpect(jsonPath("$.author.bio").doesNotExist())
                 .andExpect(jsonPath("$.organizationId").isEmpty())
                 .andExpect(jsonPath("$.email").doesNotExist())
                 .andExpect(header().string("Cache-Control", "no-store"));
@@ -96,10 +103,52 @@ class SocialControllerTest {
                 .andExpect(jsonPath("$.liked").value(true));
     }
 
+    @Test
+    void commentsSerializeOnlyApprovedAuthorFieldsOnCreateAndList() throws Exception {
+        UUID commentId = UUID.randomUUID();
+        var row = mock(PostComment.class);
+        when(row.id()).thenReturn(commentId);
+        when(comments.saveAndFlush(any())).thenReturn(row);
+        var response =
+                new PostComment.CommentResponse(
+                        commentId,
+                        id,
+                        user,
+                        "Hi",
+                        SocialServiceTest.NOW,
+                        new AuthorSummary(user, "First", "Last", "private-avatar-reference"));
+        when(comments.view(commentId)).thenReturn(Optional.of(response));
+        when(comments.views(eq(id), any())).thenReturn(new SliceImpl<>(List.of(response)));
+        var created =
+                mvc.perform(
+                                post(path + "/comments")
+                                        .header("Authorization", "Bearer test")
+                                        .contentType("application/json")
+                                        .content("{\"content\":\"Hi\"}"))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.authorId").value(user.toString()))
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        var author = json.readTree(created).path("author");
+        assertThat(author.propertyNames())
+                .containsExactlyInAnyOrder("id", "firstName", "lastName", "avatarUrl");
+        assertThat(author.path("id").asText()).isEqualTo(user.toString());
+        assertThat(author.path("firstName").asText()).isEqualTo("First");
+        assertThat(author.path("lastName").asText()).isEqualTo("Last");
+        assertThat(author.path("avatarUrl").asText()).isEqualTo("private-avatar-reference");
+        mvc.perform(get(path + "/comments").header("Authorization", "Bearer test"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].author.id").value(user.toString()))
+                .andExpect(jsonPath("$.items[0].author.email").doesNotExist());
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
                 "authorId",
+                "author",
                 "userId",
                 "organizationId",
                 "role",

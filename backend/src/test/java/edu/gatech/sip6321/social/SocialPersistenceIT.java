@@ -34,7 +34,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @AutoConfigureMockMvc
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "SIP_AUTH_ENABLED=true")
+        properties = {
+            "SIP_AUTH_ENABLED=true",
+            "spring.jpa.properties.hibernate.generate_statistics=true"
+        })
 class SocialPersistenceIT {
     @org.springframework.beans.factory.annotation.Value("${local.server.port}")
     int port;
@@ -93,6 +96,7 @@ class SocialPersistenceIT {
         r.add("SIP_DB_PASSWORD", POSTGRES::getPassword);
     }
 
+    @Autowired jakarta.persistence.EntityManagerFactory entityManagerFactory;
     @Autowired DataSource source;
     @Autowired SocialService social;
     @Autowired MockMvc mvc;
@@ -482,6 +486,87 @@ class SocialPersistenceIT {
                 .isInstanceOf(SocialFailure.class)
                 .extracting("status")
                 .isEqualTo(404);
+    }
+
+    @Test
+    void persistedAuthorsAcrossResponsesAndConstantPageQueryCounts() throws Exception {
+        jdbc.update(
+                "UPDATE public.users SET first_name='Jordan',last_name='Davis',bio='Private activity excluded',avatar_url='profile-avatars/avatars/reference.png' WHERE id=?",
+                other);
+        var first = create("First author");
+        var second = social.create(h("second"), "Second author", null);
+        assertThat(first.author().id()).isEqualTo(user);
+        assertThat(second.author().firstName()).isEqualTo("Jordan");
+        assertThat(second.author().lastName()).isEqualTo("Davis");
+        assertThat(second.author().avatarUrl()).isEqualTo("profile-avatars/avatars/reference.png");
+        assertThat(social.get(h("first"), second.id()).author()).isEqualTo(second.author());
+        social.interaction(h("first"), second.id(), "SAVE", true);
+        assertThat(social.feed(h("first"), 0, 20, true).items().getFirst().author())
+                .isEqualTo(second.author());
+        assertThat(social.patch(h("second"), second.id(), true, "Edited").author())
+                .isEqualTo(second.author());
+        var comment = social.comment(h("second"), first.id(), "From second");
+        assertThat(comment.author()).isEqualTo(second.author());
+        social.comment(h("first"), first.id(), "From first");
+        var authors =
+                social.feed(h("first"), 0, 20, false).items().stream()
+                        .map(PostResponse::author)
+                        .toList();
+        assertThat(authors).containsExactly(second.author(), first.author());
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.clear();
+        social.feed(h("first"), 0, 1, false);
+        long feedQueries = stats.getPrepareStatementCount();
+        stats.clear();
+        social.feed(h("first"), 0, 100, false);
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(feedQueries).isEqualTo(2);
+        stats.clear();
+        social.feed(h("first"), 0, 100, true);
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(2);
+        stats.clear();
+        social.comments(h("first"), first.id(), 0, 1);
+        long commentQueries = stats.getPrepareStatementCount();
+        stats.clear();
+        var page = social.comments(h("first"), first.id(), 0, 100);
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(commentQueries).isEqualTo(3);
+        assertThat(page.items().stream().map(PostComment.CommentResponse::author))
+                .containsExactly(second.author(), first.author());
+        mvc.perform(get("/api/users/" + other).header("Authorization", "Bearer first"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstName").value("Jordan"))
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.role").doesNotExist());
+        for (String route :
+                List.of(
+                        path(second.id()),
+                        "/api/posts",
+                        "/api/users/me/saved-posts",
+                        path(first.id()) + "/comments")) {
+            var response =
+                    mvc.perform(get(route).header("Authorization", "Bearer first"))
+                            .andExpect(status().isOk())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString();
+            assertThat(response)
+                    .contains("Jordan", "Davis", "avatarUrl")
+                    .doesNotContain(
+                            "@example.test",
+                            "email",
+                            "organizationRole",
+                            "Private activity excluded",
+                            "savedPosts",
+                            "hourHistory");
+        }
+        jdbc.update("UPDATE public.users SET first_name='Updated' WHERE id=?", other);
+        assertThat(social.get(h("first"), second.id()).author().firstName()).isEqualTo("Updated");
+        assertThat(
+                        social.comments(h("first"), first.id(), 0, 20)
+                                .items()
+                                .getFirst()
+                                .author()
+                                .firstName())
+                .isEqualTo("Updated");
     }
 
     @Test

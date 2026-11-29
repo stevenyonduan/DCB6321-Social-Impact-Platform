@@ -1,5 +1,6 @@
 package edu.gatech.sip6321.social;
 
+import edu.gatech.sip6321.account.AuthorSummary;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
@@ -47,10 +48,33 @@ public class PostComment {
         if (!authorId.equals(user)) throw SocialFailure.forbidden();
     }
 
-    public CommentResponse response() {
-        return new CommentResponse(id, postId, authorId, content, createdAt);
+    public UUID id() {
+        return id;
     }
 
     public record CommentResponse(
-            UUID id, UUID postId, UUID authorId, String content, Instant createdAt) {}
+            UUID id,
+            UUID postId,
+            UUID authorId,
+            String content,
+            Instant createdAt,
+            AuthorSummary author) {
+        public CommentResponse(
+                UUID id,
+                UUID postId,
+                UUID authorId,
+                String content,
+                Instant createdAt,
+                String firstName,
+                String lastName,
+                String avatarUrl) {
+            this(
+                    id,
+                    postId,
+                    authorId,
+                    content,
+                    createdAt,
+                    new AuthorSummary(authorId, firstName, lastName, avatarUrl));
+        }
+    }
 }
