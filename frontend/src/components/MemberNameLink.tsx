@@ -14,7 +14,7 @@ export function MemberNameLink({
   const route = `members/${id}`;
   const page = own ? 'profile' : isMemberPage(route) ? route : undefined;
   return page ? (
-    <PageLink className="member-name-link" page={page}>
+    <PageLink className="profile-name-link" page={page}>
       {children}
     </PageLink>
   ) : (

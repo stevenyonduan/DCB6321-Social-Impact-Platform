@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Profile } from '../api/auth';
 import type { Post } from '../api/posts';
+import { NavigationContext } from '../navigation';
 import { CommunityPost } from './CommunityPost';
 import { PostComposer } from './PostComposer';
 
@@ -96,6 +97,32 @@ it.each([
     );
   },
 );
+
+it('opens the represented organization from its post author link', async () => {
+  const organizationId = '8eb68d90-b02b-4ee5-a633-03a594002e82';
+  const navigate = vi.fn();
+  render(
+    <NavigationContext value={navigate}>
+      <CommunityPost
+        post={{
+          ...post,
+          organizationId,
+          organization: { id: organizationId, name: 'Atlanta Outreach' },
+        }}
+        account={account()}
+        onUpdate={vi.fn()}
+        onRemove={vi.fn()}
+      />
+    </NavigationContext>,
+  );
+
+  const name = screen.getByRole('link', { name: 'Atlanta Outreach' });
+  expect(name.getAttribute('href')).toBe(`/organizations/${organizationId}`);
+  await userEvent.click(name);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(
+    `organizations/${organizationId}`,
+  );
+});
 
 it('shows persisted member names on personal posts and grants no manager override', async () => {
   render(

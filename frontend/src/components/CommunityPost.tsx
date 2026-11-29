@@ -24,6 +24,8 @@ import { ActionMenu } from './ActionMenu';
 import { FormDialog } from './FormDialog';
 import { PostOptions } from './PostOptions';
 import { OwnAvatarContext } from '../auth/ownAvatar';
+import { isOrganizationPage } from '../navigation';
+import { PageLink } from './PageLink';
 import { ProfileAvatar } from './ProfileAvatar';
 
 export type CommunityAccount = {
@@ -119,6 +121,7 @@ export function CommunityPost({
   onRemove: (deleted: boolean) => void;
 }) {
   const { profile, accessToken, onUnauthorized } = account;
+  const organizationPage = `organizations/${post.organization?.id ?? ''}`;
   const [now] = useState(Date.now);
   const [commentsOpen, setCommentsOpen] = useState<
     'automatic' | 'manual' | false
@@ -192,7 +195,16 @@ export function CommunityPost({
           <div>
             <h3 id={titleId}>
               {post.authorType === 'ORGANIZATION' ? (
-                post.organization?.name
+                isOrganizationPage(organizationPage) ? (
+                  <PageLink
+                    className="profile-name-link"
+                    page={organizationPage}
+                  >
+                    {post.organization?.name}
+                  </PageLink>
+                ) : (
+                  post.organization?.name
+                )
               ) : (
                 <CommunityAuthorName
                   profile={profile}
