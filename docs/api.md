@@ -1,5 +1,36 @@
 # API and interfaces — Detailed Design Document requirements
 
+## Persistent member and organization follows
+
+All six endpoints require a verified Supabase Bearer token and a persisted application account.
+The follower is always that account; no body or query parameters are accepted.
+
+| Method | URL | Success |
+| --- | --- | --- |
+| PUT | `/api/users/{userId}/follow` | 204 empty, including already following |
+| DELETE | `/api/users/{userId}/follow` | 204 empty, including already unfollowed |
+| GET | `/api/users/{userId}/follow` | 200 `{ "targetId": "<UUID>", "following": true/false }` |
+| PUT | `/api/organizations/{organizationId}/follow` | 204 empty, including already following |
+| DELETE | `/api/organizations/{organizationId}/follow` | 204 empty, including already unfollowed |
+| GET | `/api/organizations/{organizationId}/follow` | 200 same status shape |
+
+Status comes from PostgreSQL and describes only the viewer's outgoing relationship. Reciprocal
+follows are independent. Organization follows require no membership or management role and grant
+neither. User self-follow PUT returns 400 `SELF_FOLLOW_NOT_ALLOWED`; self-status returns false and
+self-unfollow succeeds. All responses use `Cache-Control: no-store`.
+
+Malformed/noncanonical UUIDs, bodies and query parameters return 400 `INVALID_REQUEST`.
+Missing/invalid/expired credentials return 401 `UNAUTHORIZED` with `WWW-Authenticate: Bearer`.
+Missing targets return 404 `MEMBER_NOT_FOUND` or `ORGANIZATION_NOT_FOUND` on every method.
+Missing requester accounts retain 503 `ACCOUNT_PROVISIONING_REQUIRED`; account lookup failures
+retain 503 `ACCOUNT_UNAVAILABLE`. Follow database/transaction failures return 503
+`FOLLOW_UNAVAILABLE`. Existing Auth upstream errors remain; unexpected errors return 500
+`INTERNAL_ERROR`. Errors contain only fixed `{code,message}` fields.
+
+Manual additive [V010](../backend/db/migrations/V010__create_follows.sql) creates two junction
+tables with unique pairs, a user self-follow CHECK, NO ACTION FKs, reverse indexes and backend-only
+access. [Full design, migration checklist, examples, frontend integration and manual tests](../backend/FOLLOWS.md).
+
 ## Global upcoming opportunities
 
 `GET /api/opportunities` requires a verified Supabase Bearer token and a provisioned application

@@ -28,6 +28,11 @@ The [data model and original relationship diagram](data-model.md#relationship-di
 
 ## Integration boundaries
 
+- The [persistent follows contract](../backend/FOLLOWS.md) resolves the bounded D04 persistence/API
+  gap within Account/Profile responsibilities. Backend-only V010 adds member and organization
+  junctions; verified accounts can follow/unfollow and read their own outgoing status. It adds no
+  membership authority, feed personalization or new logical service area.
+
 - The [organization profile API](../backend/ORGANIZATIONS.md) extends account/profile responsibilities
   with JPA organization persistence and V002. It reuses Supabase-backed ProfileService verification,
   enforces persisted role/association ownership in the service layer, and exposes allowlisted DTOs.
