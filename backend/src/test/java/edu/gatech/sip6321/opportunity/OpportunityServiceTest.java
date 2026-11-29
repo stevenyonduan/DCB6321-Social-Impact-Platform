@@ -22,7 +22,8 @@ class OpportunityServiceTest {
                     new edu.gatech.sip6321.organization.OrganizationAuthorization(profiles),
                     organizations,
                     events,
-                    clock);
+                    clock,
+                    mock(OpportunityImageStorage.class));
     final List<String> headers = List.of("Bearer test-access");
     final UUID org = UUID.randomUUID();
 

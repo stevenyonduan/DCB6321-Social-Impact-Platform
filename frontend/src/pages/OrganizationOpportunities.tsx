@@ -1,12 +1,23 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import { Plus } from 'lucide-react';
 import { ApiError } from '../api/auth';
+import { imageTypes, isUploadImage } from '../api/imageFiles';
+import { OpportunityImage } from '../components/OpportunityImage';
 import { EventAttendees } from '../components/EventAttendees';
 import { InternalRegistration } from '../components/InternalRegistration';
 import {
+  findMatchingOpportunity,
   listOpportunities,
   opportunityWebUrl,
   publishOpportunity,
+  type PublishOpportunityInput,
   type RegistrationType,
 } from '../api/opportunities';
 
@@ -125,18 +136,14 @@ export function OrganizationOpportunities({
       {data && data.items.length > 0 && (
         <ul className="opportunity-list">
           {data.items.map((item) => {
-            const image = opportunityWebUrl(item.imageUrl);
             const registration = opportunityWebUrl(item.registrationUrl);
             return (
               <li key={item.id}>
-                {image && (
-                  <img
-                    src={image.href}
-                    alt=""
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                  />
-                )}
+                <OpportunityImage
+                  eventId={item.id}
+                  imageUrl={item.imageUrl}
+                  accessToken={accessToken}
+                />
                 <div>
                   <h3>{item.title}</h3>
                   <p className="profile-empty">
@@ -217,10 +224,6 @@ export function OrganizationOpportunities({
             setForbidden(true);
             closeForm();
           }}
-          onRefresh={() => {
-            setQuery({ page: 0 });
-            closeForm();
-          }}
           onPublished={() => {
             setPublished(true);
             setQuery({ page: 0 });
@@ -238,20 +241,44 @@ function PublishDialog({
   onUnauthorized,
   onClose,
   onForbidden,
-  onRefresh,
   onPublished,
 }: Pick<SectionProps, 'id' | 'accessToken' | 'onUnauthorized'> & {
   onClose: () => void;
   onForbidden: () => void;
-  onRefresh: () => void;
   onPublished: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
   const [type, setType] = useState<RegistrationType>('INTERNAL');
-  const [busy, setBusy] = useState(false);
+  const [work, setWork] = useState<'publishing' | 'checking'>();
   const [error, setError] = useState('');
-  const [checkList, setCheckList] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<PublishOpportunityInput>();
+  const [checkResult, setCheckResult] = useState('');
+  const busy = work !== undefined;
+  const [photo, setPhoto] = useState<{ file: File; preview: string }>();
+  const [photoError, setPhotoError] = useState('');
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoHint = useId();
+  const preview = photo?.preview;
+
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
+
+  function choosePhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (!isUploadImage(file)) {
+      setPhotoError('Choose a JPEG or PNG image up to 5 MB.');
+      return;
+    }
+    setPhotoError('');
+    setPhoto({ file, preview: URL.createObjectURL(file) });
+  }
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -260,7 +287,7 @@ function PublishDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || checkList) return;
+    if (pending.current) return;
     const fields = new FormData(event.currentTarget);
     const title = String(fields.get('title')).trim();
     const description = String(fields.get('description')).trim();
@@ -291,25 +318,30 @@ function PublishDialog({
       return;
     }
 
+    const draft: PublishOpportunityInput = {
+      title,
+      description,
+      location,
+      eventStart: start.toISOString(),
+      eventEnd: end.toISOString(),
+      imageUrl: null,
+      registrationType: type,
+      registrationUrl,
+    };
     const controller = new AbortController();
     pending.current = controller;
-    setBusy(true);
+    setWork('publishing');
     setError('');
+    setPhotoError('');
+    setUnconfirmed(undefined);
+    setCheckResult('');
     try {
       await publishOpportunity(
         id,
-        {
-          title,
-          description,
-          location,
-          eventStart: start.toISOString(),
-          eventEnd: end.toISOString(),
-          imageUrl: null,
-          registrationType: type,
-          registrationUrl,
-        },
+        draft,
         accessToken,
         controller.signal,
+        photo?.file,
       );
       if (!controller.signal.aborted) onPublished();
     } catch (failure) {
@@ -330,6 +362,36 @@ function PublishDialog({
         failure.code === 'INVALID_REGISTRATION'
       ) {
         setError('Check the registration type and registration URL.');
+      } else if (
+        photo &&
+        failure instanceof ApiError &&
+        failure.code === 'STORAGE_UNAVAILABLE'
+      ) {
+        setPhotoError(
+          'Photo upload is temporarily unavailable. Try again or remove the photo to publish.',
+        );
+      } else if (
+        photo &&
+        failure instanceof ApiError &&
+        failure.code === 'INVALID_IMAGE'
+      ) {
+        setPhotoError('Choose a valid JPEG or PNG photo.');
+      } else if (
+        photo &&
+        failure instanceof ApiError &&
+        failure.status === 413
+      ) {
+        setPhotoError(
+          'The upload is too large. Try a smaller photo or shorten the description.',
+        );
+      } else if (
+        photo &&
+        failure instanceof ApiError &&
+        failure.status === 415
+      ) {
+        setPhotoError(
+          'This server doesn’t support opportunity photo uploads yet. You can remove the photo and publish, or try again after the server is updated.',
+        );
       } else if (failure instanceof ApiError && failure.status === 400) {
         setError('Check the opportunity details and try again.');
       } else if (
@@ -342,14 +404,48 @@ function PublishDialog({
             : failure.message,
         );
       } else {
-        setCheckList(true);
+        setUnconfirmed(draft);
         setError(
-          'Publishing could not be confirmed. Check the list before trying again.',
+          'We couldn’t tell whether the opportunity was published. Your draft is still here. Check for a matching opportunity before retrying to avoid a duplicate.',
         );
       }
     } finally {
       pending.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setWork(undefined);
+    }
+  }
+
+  async function checkPublication() {
+    if (pending.current || !unconfirmed) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setWork('checking');
+    setCheckResult('');
+    try {
+      const match = await findMatchingOpportunity(
+        id,
+        unconfirmed,
+        accessToken,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setError('');
+      setCheckResult(
+        match
+          ? 'A matching opportunity is already listed. Publishing again may create a duplicate.'
+          : 'No matching opportunity is currently listed. You can try publishing again.',
+      );
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (failure instanceof ApiError && failure.status === 401)
+        onUnauthorized();
+      else
+        setCheckResult(
+          'Couldn’t check the opportunity list. Your draft is still here.',
+        );
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setWork(undefined);
     }
   }
 
@@ -365,7 +461,7 @@ function PublishDialog({
     >
       <h2 id="publish-opportunity-title">Publish opportunity</h2>
       <form onSubmit={(event) => void submit(event)}>
-        <fieldset disabled={busy || checkList}>
+        <fieldset disabled={busy}>
           <label>
             Title
             <input name="title" required />
@@ -431,10 +527,49 @@ function PublishDialog({
               <input name="registrationUrl" type="url" required />
             </label>
           )}
+          <label className="composer-image-field">
+            {photo ? 'Replace photo' : 'Add photo (optional)'}
+            <input
+              ref={photoInput}
+              type="file"
+              accept={imageTypes.join(',')}
+              aria-describedby={photoHint}
+              onChange={choosePhoto}
+            />
+          </label>
+          <p className="composer-image-hint" id={photoHint}>
+            One JPEG or PNG image, up to 5 MB.
+          </p>
+          {photo && (
+            <div className="composer-image-preview">
+              <img src={photo.preview} alt="Selected event photo preview" />
+              <button
+                className="button dialog-cancel"
+                type="button"
+                onClick={() => {
+                  setPhoto(undefined);
+                  setPhotoError('');
+                  photoInput.current?.focus();
+                }}
+              >
+                Remove photo
+              </button>
+            </div>
+          )}
+          {photoError && (
+            <p className="form-error" role="alert">
+              {photoError}
+            </p>
+          )}
         </fieldset>
         {error && (
           <p role="alert" className="form-error">
             {error}
+          </p>
+        )}
+        {checkResult && (
+          <p className="dialog-note" role="status">
+            {checkResult}
           </p>
         )}
         <div className="organization-form-actions">
@@ -446,19 +581,19 @@ function PublishDialog({
           >
             Cancel
           </button>
-          {checkList ? (
+          {unconfirmed && (
             <button
               type="button"
-              className="button primary"
-              onClick={onRefresh}
+              className="button dialog-cancel"
+              disabled={busy}
+              onClick={() => void checkPublication()}
             >
-              Refresh opportunities
-            </button>
-          ) : (
-            <button type="submit" className="button primary" disabled={busy}>
-              {busy ? 'Publishing…' : 'Publish opportunity'}
+              {work === 'checking' ? 'Checking…' : 'Check for publication'}
             </button>
           )}
+          <button type="submit" className="button primary" disabled={busy}>
+            {work === 'publishing' ? 'Publishing…' : 'Publish opportunity'}
+          </button>
         </div>
       </form>
     </dialog>

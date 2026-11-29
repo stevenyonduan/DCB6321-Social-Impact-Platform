@@ -147,6 +147,7 @@ export function RegisteredEventDialog({
   return (
     <EventDetailsDialog
       event={event}
+      image={{ eventId: event.eventId, imageUrl: event.imageUrl, accessToken }}
       description={description}
       showDescription={lookupDescription}
       status={ended ? 'Past event' : started ? 'In progress' : 'Registered'}

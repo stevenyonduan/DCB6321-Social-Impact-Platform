@@ -54,6 +54,7 @@ class OpportunityControllerTest {
     @MockitoBean UserService users;
     @MockitoBean OrganizationRepository organizations;
     @MockitoBean EventRepository events;
+    @MockitoBean OpportunityImageStorage images;
     @MockitoBean Clock clock;
     static final Instant NOW = OpportunityServiceTest.NOW;
     User account;

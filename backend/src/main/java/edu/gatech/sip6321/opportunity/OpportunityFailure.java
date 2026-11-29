@@ -39,6 +39,11 @@ public final class OpportunityFailure extends RuntimeException {
         return new OpportunityFailure(403, "FORBIDDEN", "Opportunity publishing is not permitted.");
     }
 
+    static OpportunityFailure imageMissing() {
+        return new OpportunityFailure(
+                404, "OPPORTUNITY_IMAGE_NOT_FOUND", "Opportunity photo not found.");
+    }
+
     public static OpportunityFailure missing() {
         return new OpportunityFailure(404, "ORGANIZATION_NOT_FOUND", "Organization not found.");
     }

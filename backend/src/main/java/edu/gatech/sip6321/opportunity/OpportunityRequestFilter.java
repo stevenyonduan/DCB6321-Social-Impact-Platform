@@ -1,5 +1,6 @@
 package edu.gatech.sip6321.opportunity;
 
+import edu.gatech.sip6321.social.ValidatedImage;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,7 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class OpportunityRequestFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !path(request).matches("/api/organizations/[^/]+/opportunities");
+        return !path(request)
+                .matches("/api/organizations/[^/]+/opportunities|/api/opportunities/[^/]+/image");
     }
 
     @Override
@@ -38,17 +40,52 @@ public class OpportunityRequestFilter extends OncePerRequestFilter {
             return;
         }
         if (publishing) {
+            MediaType mediaType;
             try {
-                if (request.getContentType() == null
-                        || !MediaType.APPLICATION_JSON.isCompatibleWith(
-                                MediaType.parseMediaType(request.getContentType())))
-                    throw new IllegalArgumentException();
+                mediaType =
+                        request.getContentType() == null
+                                ? null
+                                : MediaType.parseMediaType(request.getContentType());
             } catch (IllegalArgumentException exception) {
-                error(response, 415, "UNSUPPORTED_MEDIA_TYPE", "Use application/json.");
+                mediaType = null;
+            }
+            if (MediaType.MULTIPART_FORM_DATA.isCompatibleWith(mediaType)) {
+                if (request.getContentLengthLong() > ValidatedImage.MAX_BYTES + 65536) {
+                    tooLarge(response);
+                    return;
+                }
+                try {
+                    // Enforce the servlet limits for requests without a Content-Length, too.
+                    request.getParts();
+                } catch (IllegalStateException exception) {
+                    tooLarge(response);
+                    return;
+                } catch (ServletException exception) {
+                    error(
+                            response,
+                            400,
+                            "INVALID_REQUEST",
+                            "Send opportunity details and one image.");
+                    return;
+                }
+            } else if (!MediaType.APPLICATION_JSON.isCompatibleWith(mediaType)) {
+                error(
+                        response,
+                        415,
+                        "UNSUPPORTED_MEDIA_TYPE",
+                        "Use application/json or multipart/form-data.");
                 return;
             }
         }
         chain.doFilter(request, response);
+    }
+
+    private void tooLarge(HttpServletResponse response) throws IOException {
+        error(
+                response,
+                413,
+                "REQUEST_TOO_LARGE",
+                "Opportunity photo upload exceeds the size limit.");
     }
 
     private String path(HttpServletRequest request) {

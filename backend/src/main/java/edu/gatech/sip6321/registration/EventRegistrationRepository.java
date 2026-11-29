@@ -27,7 +27,7 @@ public interface EventRegistrationRepository extends JpaRepository<EventRegistra
     @Query(
             """
         select new edu.gatech.sip6321.registration.MyRegistrationResponse(
-            r.id, e.id, e.title, e.organizationId, e.eventStart, e.eventEnd, e.location, r.registeredAt)
+            r.id, e.id, e.title, e.organizationId, e.eventStart, e.eventEnd, e.location, e.imageUrl, r.registeredAt)
         from EventRegistration r join Event e on e.id = r.eventId
         where r.userId = :userId order by r.registeredAt asc, r.id asc
         """)

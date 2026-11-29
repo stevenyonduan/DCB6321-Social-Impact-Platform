@@ -10,6 +10,7 @@ import {
 import type { CommunityAccount } from './CommunityPost';
 import { EventDetailsDialog } from './EventDetailsDialog';
 import { InternalRegistration } from './InternalRegistration';
+import { OpportunityImage } from './OpportunityImage';
 
 const dateAndTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -97,48 +98,39 @@ function OrganizationEvents({
       {data &&
         (data.items.length ? (
           <div className="opportunity-list">
-            {data.items.map((event) => {
-              const image = opportunityWebUrl(event.imageUrl);
-              return (
-                <article className="opportunity-card" key={event.id}>
-                  {image && (
-                    <img
-                      className="home-opportunity-image"
-                      src={image.href}
-                      alt=""
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      onError={(failure) => {
-                        failure.currentTarget.hidden = true;
-                      }}
-                    />
-                  )}
-                  <div className="opportunity-body">
-                    <h3>{event.title}</h3>
-                    <p className="event-meta">
-                      <MapPin aria-hidden="true" />
-                      {event.location}
-                    </p>
-                    <p className="event-meta">
-                      <Clock aria-hidden="true" />
-                      <time dateTime={event.eventStart}>
-                        {dateAndTime.format(new Date(event.eventStart))}
-                      </time>
-                    </p>
-                    <button
-                      type="button"
-                      aria-label={`Take a look at ${event.title}`}
-                      onClick={(click) => {
-                        trigger.current = click.currentTarget;
-                        setSelected(event);
-                      }}
-                    >
-                      Take a look <ArrowUpRight aria-hidden="true" />
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+            {data.items.map((event) => (
+              <article className="opportunity-card" key={event.id}>
+                <OpportunityImage
+                  eventId={event.id}
+                  imageUrl={event.imageUrl}
+                  accessToken={accessToken}
+                  className="home-opportunity-image"
+                />
+                <div className="opportunity-body">
+                  <h3>{event.title}</h3>
+                  <p className="event-meta">
+                    <MapPin aria-hidden="true" />
+                    {event.location}
+                  </p>
+                  <p className="event-meta">
+                    <Clock aria-hidden="true" />
+                    <time dateTime={event.eventStart}>
+                      {dateAndTime.format(new Date(event.eventStart))}
+                    </time>
+                  </p>
+                  <button
+                    type="button"
+                    aria-label={`Take a look at ${event.title}`}
+                    onClick={(click) => {
+                      trigger.current = click.currentTarget;
+                      setSelected(event);
+                    }}
+                  >
+                    Take a look <ArrowUpRight aria-hidden="true" />
+                  </button>
+                </div>
+              </article>
+            ))}
           </div>
         ) : (
           <p className="profile-empty">
@@ -170,6 +162,11 @@ function OrganizationEvents({
       {selected && (
         <EventDetailsDialog
           event={selected}
+          image={{
+            eventId: selected.id,
+            imageUrl: selected.imageUrl,
+            accessToken,
+          }}
           description={selected.description}
           attendees={
             selected.registrationType === 'INTERNAL' &&

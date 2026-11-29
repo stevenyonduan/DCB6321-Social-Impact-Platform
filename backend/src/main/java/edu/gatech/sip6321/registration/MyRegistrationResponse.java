@@ -11,4 +11,5 @@ public record MyRegistrationResponse(
         Instant eventStart,
         Instant eventEnd,
         String location,
+        String imageUrl,
         Instant registeredAt) {}
