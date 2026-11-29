@@ -1,10 +1,12 @@
 import { ApiError, apiFetch, isProfile, request } from './auth';
-import { imageTypes, maxImageBytes } from './imageFiles';
+import {
+  exceedsUploadImageDimensions,
+  imageTypes,
+  maxImageBytes,
+  resizeUploadImage,
+} from './imageFiles';
 
 const avatarPath = '/users/me/avatar';
-// Match the backend's decoder limits for the original upload.
-const maxSourceDimension = 8192;
-const maxSourcePixels = 16_000_000;
 const normalizedAvatarEdge = 1024;
 const managedReference =
   /^[a-z\d_-]{1,100}\/avatars\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\/[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.(?:jpg|png)$/i;
@@ -62,29 +64,6 @@ function sendAvatar(
   );
 }
 
-async function normalizePhoto(image: HTMLImageElement, file: File) {
-  const { naturalWidth: width, naturalHeight: height } = image;
-  const scale = Math.min(1, normalizedAvatarEdge / Math.max(width, height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const context = canvas.getContext('2d');
-  if (!context) throw new ApiError(415, 'AVATAR_PREPARATION_FAILED');
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, file.type, 0.9),
-  );
-  if (
-    !blob ||
-    blob.type !== file.type ||
-    !blob.size ||
-    blob.size > maxImageBytes
-  )
-    throw new ApiError(415, 'AVATAR_PREPARATION_FAILED');
-  return new File([blob], file.name, { type: blob.type });
-}
-
 export async function updateAvatar(
   photo: { file: File; image: HTMLImageElement } | null,
   accessToken: string,
@@ -92,12 +71,7 @@ export async function updateAvatar(
 ) {
   if (!photo) return sendAvatar(null, accessToken, signal);
   const { file, image } = photo;
-  const { naturalWidth: width, naturalHeight: height } = image;
-  const exceedsDimensions =
-    Math.max(width, height) > maxSourceDimension ||
-    width * height > maxSourcePixels;
-
-  if (!exceedsDimensions) {
+  if (!exceedsUploadImageDimensions(image)) {
     try {
       return await sendAvatar(file, accessToken, signal);
     } catch (error) {
@@ -112,7 +86,8 @@ export async function updateAvatar(
   }
 
   signal.throwIfAborted();
-  const normalized = await normalizePhoto(image, file);
+  const normalized = await resizeUploadImage(image, file, normalizedAvatarEdge);
+  if (!normalized) throw new ApiError(415, 'AVATAR_PREPARATION_FAILED');
   signal.throwIfAborted();
   return sendAvatar(normalized, accessToken, signal);
 }

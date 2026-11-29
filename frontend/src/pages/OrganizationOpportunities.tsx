@@ -139,12 +139,7 @@ export function OrganizationOpportunities({
             const registration = opportunityWebUrl(item.registrationUrl);
             return (
               <li key={item.id}>
-                <OpportunityImage
-                  eventId={item.id}
-                  imageUrl={item.imageUrl}
-                  accessToken={accessToken}
-                />
-                <div>
+                <div className="organization-opportunity-content">
                   <h3>{item.title}</h3>
                   <p className="profile-empty">
                     <time dateTime={item.eventStart}>
@@ -187,6 +182,12 @@ export function OrganizationOpportunities({
                     </a>
                   )}
                 </div>
+                <OpportunityImage
+                  className="organization-opportunity-image"
+                  eventId={item.id}
+                  imageUrl={item.imageUrl}
+                  accessToken={accessToken}
+                />
               </li>
             );
           })}
@@ -258,6 +259,7 @@ function PublishDialog({
   const [photo, setPhoto] = useState<{ file: File; preview: string }>();
   const [photoError, setPhotoError] = useState('');
   const photoInput = useRef<HTMLInputElement>(null);
+  const photoPreview = useRef<HTMLImageElement>(null);
   const photoHint = useId();
   const preview = photo?.preview;
 
@@ -341,7 +343,7 @@ function PublishDialog({
         draft,
         accessToken,
         controller.signal,
-        photo?.file,
+        photo && { file: photo.file, preview: photoPreview.current },
       );
       if (!controller.signal.aborted) onPublished();
     } catch (failure) {
@@ -373,9 +375,13 @@ function PublishDialog({
       } else if (
         photo &&
         failure instanceof ApiError &&
-        failure.code === 'INVALID_IMAGE'
+        ['INVALID_IMAGE', 'OPPORTUNITY_PHOTO_PREPARATION_FAILED'].includes(
+          failure.code,
+        )
       ) {
-        setPhotoError('Choose a valid JPEG or PNG photo.');
+        setPhotoError(
+          'This photo couldn’t be processed. Choose another JPEG or PNG, or remove the photo to publish.',
+        );
       } else if (
         photo &&
         failure instanceof ApiError &&
@@ -542,7 +548,11 @@ function PublishDialog({
           </p>
           {photo && (
             <div className="composer-image-preview">
-              <img src={photo.preview} alt="Selected event photo preview" />
+              <img
+                ref={photoPreview}
+                src={photo.preview}
+                alt="Selected event photo preview"
+              />
               <button
                 className="button dialog-cancel"
                 type="button"

@@ -1,5 +1,10 @@
-import { apiFetch, object, request } from './auth';
-import { imageTypes, maxImageBytes } from './imageFiles';
+import { ApiError, apiFetch, object, request } from './auth';
+import {
+  exceedsUploadImageDimensions,
+  imageTypes,
+  maxImageBytes,
+  resizeUploadImage,
+} from './imageFiles';
 
 export type RegistrationType = 'INTERNAL' | 'EXTERNAL';
 
@@ -137,7 +142,7 @@ export function findMatchingOpportunity(
   );
 }
 
-export function publishOpportunity(
+function sendOpportunity(
   id: string,
   input: PublishOpportunityInput,
   token: string,
@@ -167,6 +172,53 @@ export function publishOpportunity(
     (value): value is Opportunity => isOpportunity(value, id),
     signal,
   );
+}
+
+export async function publishOpportunity(
+  id: string,
+  input: PublishOpportunityInput,
+  token: string,
+  signal: AbortSignal,
+  photo?: { file: File; preview: HTMLImageElement | null },
+) {
+  if (!photo) return sendOpportunity(id, input, token, signal);
+  const { file, preview } = photo;
+  if (
+    preview &&
+    !preview.naturalWidth &&
+    typeof preview.decode === 'function'
+  ) {
+    try {
+      await preview.decode();
+    } catch {
+      signal.throwIfAborted();
+      throw new ApiError(415, 'OPPORTUNITY_PHOTO_PREPARATION_FAILED');
+    }
+  }
+
+  signal.throwIfAborted();
+  if (!preview || !exceedsUploadImageDimensions(preview)) {
+    try {
+      return await sendOpportunity(id, input, token, signal, file);
+    } catch (error) {
+      // Only retry an explicit decoder rejection. An interrupted request may have published.
+      if (!(
+        preview?.naturalWidth &&
+        error instanceof ApiError &&
+        error.status === 415 &&
+        error.code === 'INVALID_IMAGE'
+      ))
+        throw error;
+    }
+  }
+
+  signal.throwIfAborted();
+  const resized =
+    (await resizeUploadImage(preview, file, 2048)) ??
+    (await resizeUploadImage(preview, file, 1024));
+  signal.throwIfAborted();
+  if (!resized) throw new ApiError(415, 'OPPORTUNITY_PHOTO_PREPARATION_FAILED');
+  return sendOpportunity(id, input, token, signal, resized);
 }
 
 export async function loadOpportunityImage(

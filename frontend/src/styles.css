@@ -1328,24 +1328,35 @@ input::placeholder {
   padding: 0;
   list-style: none;
 }
-.opportunity-list > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 16px;
+.opportunity-section .opportunity-list > li {
+  position: relative;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 10px;
 }
-.opportunity-list > li > div {
-  flex: 1 1 240px;
-  min-width: 0;
+.organization-opportunity-content {
+  padding: 16px;
+  overflow-wrap: anywhere;
 }
-.opportunity-list img {
-  width: 120px;
-  height: 90px;
+.organization-opportunity-image:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: clamp(140px, 45vw, 230px);
   object-fit: cover;
-  border-radius: 8px;
+}
+@media (width > 700px) {
+  .opportunity-list
+    > li:has(> .organization-opportunity-image:not([hidden]))
+    > .organization-opportunity-content {
+    margin-inline-end: 25%;
+  }
+  .organization-opportunity-image:not([hidden]) {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    width: 25%;
+    height: 100%;
+  }
 }
 .internal-registration {
   margin-top: 12px;
