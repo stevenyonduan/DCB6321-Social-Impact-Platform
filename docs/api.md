@@ -17,8 +17,20 @@ separate 503 codes. Existing `/me` reads and edits retain their contract.
 Every post and comment response adds `author: { id, firstName, lastName, avatarUrl }`, preserving
 `authorId`. Author fields come from joined persisted users without per-item queries; pagination and
 ordering are preserved. [Full examples and performance](../backend/SOCIAL_POSTS.md#member-author-summaries).
-Managed avatars remain private references. Reading another member's photo needs a separate approved
-retrieval capability; use a fallback until then.
+Managed avatars remain private references. `GET /api/users/{userId}/avatar` lets any authenticated,
+fully provisioned application member read the target's uploaded photo. It returns JPEG/PNG bytes
+with matching Content-Type, `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff`.
+The target and stored object reference come from UserService; the existing Storage namespace check
+must pass before private download. Clients cannot supply an object path.
+
+Invalid IDs return 400 INVALID_REQUEST; missing/invalid tokens return 401 UNAUTHORIZED. Missing
+members return 404 MEMBER_NOT_FOUND; absent or unmanaged photos return 404 AVATAR_NOT_FOUND.
+Requester provisioning, database and Storage failures retain separate safe 503 codes. Storage-side
+failures (including stale objects) retain the existing STORAGE_UNAVAILABLE convention. All errors
+use the profile JSON envelope and no-store. The bucket remains private; upload/delete ownership
+and `/api/users/me/avatar` GET/PUT/DELETE retain their behavior. Fetch with the Bearer header and
+render a Blob/object URL; never put tokens in image URLs or construct public Storage URLs.
+[Full member-avatar contract and manual test](../backend/PROFILE.md#avatars-and-frontend-compatibility).
 
 ## Own profile photo
 

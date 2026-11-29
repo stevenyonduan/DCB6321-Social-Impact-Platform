@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 @RestController
-@RequestMapping("/api/users/me/avatar")
+@RequestMapping("/api/users")
 @ConditionalOnProperty(name = "SIP_AUTH_ENABLED", havingValue = "true")
 public class ProfileAvatarController {
     private final ProfileAvatarService avatars;
@@ -19,9 +19,18 @@ public class ProfileAvatarController {
         this.avatars = avatars;
     }
 
-    @GetMapping
+    @GetMapping("/me/avatar")
     public ResponseEntity<byte[]> get(@RequestHeader HttpHeaders headers) {
-        var photo = avatars.get(headers.get(HttpHeaders.AUTHORIZATION));
+        return image(avatars.get(headers.get(HttpHeaders.AUTHORIZATION)));
+    }
+
+    @GetMapping("/{userId}/avatar")
+    public ResponseEntity<byte[]> member(
+            @RequestHeader HttpHeaders headers, @PathVariable String userId) {
+        return image(avatars.member(headers.get(HttpHeaders.AUTHORIZATION), userId));
+    }
+
+    private ResponseEntity<byte[]> image(ProfileAvatarService.Photo photo) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .contentType(MediaType.parseMediaType(photo.mediaType()))
@@ -30,6 +39,7 @@ public class ProfileAvatarController {
     }
 
     @PutMapping(
+            path = "/me/avatar",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ProfileResponse> replace(
@@ -43,7 +53,7 @@ public class ProfileAvatarController {
                                 ImageMultipart.read(request, false)));
     }
 
-    @DeleteMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @DeleteMapping(path = "/me/avatar", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ProfileResponse> remove(@RequestHeader HttpHeaders headers) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())

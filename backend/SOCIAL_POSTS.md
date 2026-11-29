@@ -445,4 +445,8 @@ No author email, bio, roles, organization permissions, private activity or sessi
 serialized. Supplying `author` or `authorId` in writes is rejected. No migrations or new dependencies
 are required. For avatar display restrictions, frontend follow-up and a two-account manual test,
 see [member profiles](PROFILE.md#member-profile-reads). The author reference does not grant Storage
-access; other members' managed photo retrieval remains separate work.
+access. Fetch `/api/users/{author.id}/avatar` with the current member's Bearer token to display
+managed photos through an authenticated Blob/object-URL flow. The API verifies the requester and
+reads only the author's persisted, namespace-validated private object. Missing members/photos return
+safe 404s; no public Storage URL or credentials are returned. The frontend integration remains
+separate work.

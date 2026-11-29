@@ -33,8 +33,18 @@ public class ProfileAvatarService {
 
     public Photo get(List<String> headers) {
         var profile = profiles.me(headers);
-        if (!storage.owns(profile.id(), profile.avatarUrl())) throw ProfileFailure.avatarMissing();
-        return storage.download(profile.id(), profile.avatarUrl());
+        return photo(profile.id(), profile.avatarUrl());
+    }
+
+    public Photo member(List<String> headers, String userId) {
+        var profile = profiles.member(headers, userId);
+        return photo(profile.id(), profile.avatarUrl());
+    }
+
+    private Photo photo(UUID target, String reference) {
+        // Only the target's persisted, managed reference can select the private Storage object.
+        if (!storage.owns(target, reference)) throw ProfileFailure.avatarMissing();
+        return storage.download(target, reference);
     }
 
     @Transactional

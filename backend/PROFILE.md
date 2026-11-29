@@ -281,12 +281,51 @@ lookup and target UUID validation. Internal exception details are never returned
 `avatarUrl` preserves the persisted reference, including null or a legacy external URL. Managed
 photos are **private object references**, such as `profile-avatars/avatars/<userId>/<photoId>.png`,
 not public URLs. Never construct a public Storage URL or place a reference directly in an image src.
-The existing authenticated `GET /api/users/me/avatar` returns only the caller's photo; it cannot
-retrieve another member's avatar. No new member-avatar retrieval capability is introduced here.
-Displaying other members' managed photos requires a separately approved authenticated byte endpoint
-or signed-read mechanism. Until then use initials/fallbacks for other members' managed photos;
-continue using the existing authenticated blob flow for the caller's photo. Legacy external URLs
-retain the existing frontend HTTP(S) validation and no-referrer handling.
+Any authenticated, fully provisioned member can fetch another member's uploaded photo using
+`GET /api/users/{userId}/avatar`. The existing `/api/users/me/avatar` GET remains the own-photo
+shortcut; PUT/DELETE still modify only the caller's photo. The server uses the existing member
+profile lookup to verify the requester and retrieve the target through UserService, validates the
+persisted reference with `ProfileAvatarStorage.owns(targetId, reference)`, then downloads through
+private Supabase Storage. Client-supplied query parameters cannot override the target or object path.
+
+Success returns JPEG or PNG bytes with the matching `Content-Type`, `Cache-Control: no-store`, and
+`X-Content-Type-Options: nosniff`. Error bodies use the existing safe JSON envelope and no-store:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | INVALID_REQUEST | Target ID is not a canonical UUID (case insensitive) |
+| 401 | UNAUTHORIZED | Missing, malformed, invalid or expired Bearer token; WWW-Authenticate: Bearer |
+| 404 | MEMBER_NOT_FOUND | Target account absent; "Member profile is unavailable." |
+| 404 | AVATAR_NOT_FOUND | No managed avatar or reference outside the target's allowed namespace |
+| 503 | ACCOUNT_PROVISIONING_REQUIRED | Verified requester has no persisted application account |
+| 503 | ACCOUNT_UNAVAILABLE | Database or transaction unavailable |
+| 503 | STORAGE_UNAVAILABLE | Storage disabled, unreachable, or upstream download fails validation |
+
+Existing Auth-provider and generic internal-error mappings also apply. Storage-side errors,
+including a stale reference whose object is no longer available, retain the existing 503 convention.
+Null references, legacy external URLs, another member's namespace, other buckets, traversal paths,
+and unsupported object names never reach the Storage download. The backend does not fetch external
+URLs. It uses the configured private bucket and server-only credentials without returning either
+credentials or signed/public Storage URLs. No bucket policy, RLS, database schema or upload/deletion
+permission changes are required. This follow-up explicitly authorizes the bounded D02/D06 member
+photo read capability previously deferred in PR #45.
+
+For example, with A's current token and B's UUID in an authorized development API client:
+
+```http
+GET /api/users/b6034174-d377-4ad4-b96a-6777660143e6/avatar HTTP/1.1
+Authorization: Bearer <A_ACCESS_TOKEN>
+Accept: image/png, image/jpeg, application/json
+```
+
+A successful response is binary image data, not a JSON URL. The frontend should fetch this API
+route with its current Bearer token and the member/author UUID, convert the successful response to
+a Blob, and display an object URL. Revoke object URLs when replaced/unmounted or on sign-out, abort
+obsolete requests and clear private images when the session changes. Do not put access tokens in
+URLs, use an unauthenticated image src pointing at this route, or construct public Storage URLs.
+Use the existing session refresh flow for 401 and fallback initials for unavailable photos/errors.
+Legacy external URLs retain their current profile representation and existing frontend HTTP(S)
+validation/no-referrer handling; this endpoint serves only managed uploaded photos.
 
 Post and comment responses now add `author: { id, firstName, lastName, avatarUrl }`, using one
 shared `AuthorSummary` DTO. Names/references come from current persisted users, never request fields.
@@ -317,15 +356,20 @@ environments; obtain each current access token through the existing login flow. 
 6. With A's token, PATCH A's post text; confirm A's author remains correct. Attempt to PATCH B's
    post (403). With B's token, PATCH `/api/users/me` using a temporary bio and re-read B as A;
    confirm the updated bio and restore it. Existing GET/PATCH `/me` still returns the full own DTO.
-7. If B has a managed avatar, confirm the returned value is a private reference and use a fallback
-   when viewing B as A. As B, the existing authenticated `/api/users/me/avatar` still returns bytes.
+7. If B has a managed avatar, use A's token to GET `/api/users/<B_UUID>/avatar`: expect matching
+   image bytes, image/png or image/jpeg, no-store and nosniff. Confirm the profile value remains a
+   private reference. As B, `/api/users/me/avatar` and `/api/users/<B_UUID>/avatar` return the same photo.
+   Verify missing/invalid tokens (401), malformed IDs (400), missing members (404 MEMBER_NOT_FOUND)
+   and a member without a managed photo (404 AVATAR_NOT_FOUND). Adding a `reference` query parameter
+   must not change the image. Existing own-photo upload, replacement and removal remain available;
+   use a disposable development photo/account if exercising these mutations.
 8. Remove the test comment as B and the test posts as their owners. Restore any edited profile
    values. Do not delete accounts or modify unrelated data.
 
 Requester provisioning failures and database outages are exercised automatically with mocks;
 do not disrupt a running database or remove an existing member to simulate them manually.
 
-### Verification — November 29, 2026
+### Initial profile and author verification — November 29, 2026
 
 Executed with Java 21.0.5:
 
@@ -346,3 +390,30 @@ outside the sandbox with Docker Desktop running. Frontend checks were not run be
 files changed. Tracked/staged whitespace checks and new-source review passed; changed files were
 reviewed for credential patterns. New documentation links resolve; the pre-existing missing
 `docs/development-decisions.md` reference remains a repository limitation.
+
+### Member-avatar follow-up verification — November 29, 2026
+
+Implemented on `feature/member-avatar-reads` from main after PR #45 was merged.
+Executed with Java 21.0.5:
+
+| Check (from backend) | Actual result |
+| --- | --- |
+| Focused avatar/profile and private Storage HTTP tests | 101 passed; zero failures/errors/skips |
+| `./mvnw verify` | BUILD SUCCESS; 613 ordinary tests; zero failures/errors/skips |
+| `./mvnw -Ppostgres-it verify` | BUILD SUCCESS; 613 ordinary and 89 PostgreSQL tests; zero failures/errors/skips |
+
+The new unit tests exercise the real Storage namespace validator against absent, legacy external,
+wrong-owner, wrong-bucket, traversal, query/fragment and unsupported-extension references. Controller
+tests use the real ProfileService and ProfileAvatarService with mocked Auth/user/Storage boundaries;
+they cover PNG/JPEG bytes and headers, own/other reads, missing/invalid credentials, missing requester,
+missing target/photo, invalid UUIDs, safe database/Storage failures, and ignored path/reference query
+parameters. The new PostgreSQL test reads another member's persisted photo and confirms reads do
+not change account rows; it also rejects a persisted reference in the wrong namespace. All six
+avatar PostgreSQL tests passed, including existing own-photo upload, replacement, removal, failure,
+rollback and real-servlet upload-limit coverage.
+
+Formatting, compilation and packaging passed. Tracked/staged whitespace checks, new source review,
+credential-pattern review and new local documentation links passed. The pre-existing missing
+`docs/development-decisions.md` link remains. PostgreSQL ran in disposable local containers with
+mocked Supabase Auth/Storage; the private Storage HTTP tests used a local stub. No production data,
+live Storage, deployment, schema or frontend code was changed. Frontend checks were not run.
