@@ -16,11 +16,22 @@ export function useOwnAvatar(
   const userId = account?.profile.id;
   const reference = account?.profile.avatarUrl;
   const accessToken = account?.accessToken;
-  const savedFile = useRef<{ userId: string; reference: string; file: File } | null>(null);
-  const [photo, setPhoto] = useState<{ userId: string; reference: string; src: string }>();
+  const savedFile = useRef<{
+    userId: string;
+    reference: string;
+    file: File;
+  } | null>(null);
+  const [photo, setPhoto] = useState<{
+    userId: string;
+    reference: string;
+    src: string;
+  }>();
 
   useEffect(() => {
-    if (savedFile.current?.userId !== userId || savedFile.current?.reference !== reference)
+    if (
+      savedFile.current?.userId !== userId ||
+      savedFile.current?.reference !== reference
+    )
       savedFile.current = null;
     if (!userId || !accessToken || !reference || !isManagedAvatar(reference))
       return;
@@ -37,7 +48,11 @@ export function useOwnAvatar(
         setPhoto({ userId, reference, src: objectUrl });
       },
       (failure: unknown) => {
-        if (!controller.signal.aborted && failure instanceof ApiError && failure.status === 401)
+        if (
+          !controller.signal.aborted &&
+          failure instanceof ApiError &&
+          failure.status === 401
+        )
           onUnauthorized();
       },
     );
@@ -48,9 +63,13 @@ export function useOwnAvatar(
   }, [userId, reference, accessToken, onUnauthorized]);
 
   return {
-    src: photo?.userId === userId && photo?.reference === reference ? photo?.src : undefined,
+    src:
+      photo?.userId === userId && photo?.reference === reference
+        ? photo?.src
+        : undefined,
     rememberPhoto: (nextReference, file) => {
-      if (userId) savedFile.current = { userId, reference: nextReference, file };
+      if (userId)
+        savedFile.current = { userId, reference: nextReference, file };
     },
   };
 }

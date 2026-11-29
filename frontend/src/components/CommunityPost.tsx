@@ -1,4 +1,11 @@
-import { useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { Bookmark, Heart, MessageCircle, UserRound } from 'lucide-react';
 import { ApiError, type Profile } from '../api/auth';
 import {
@@ -61,7 +68,11 @@ export function CommunityAvatar({
       as="span"
       className="person-avatar community-avatar"
       imageSrc={own ? ownAvatar?.src : undefined}
-      avatarUrl={own && legacyAvatar && /^https?:\/\//i.test(legacyAvatar) ? legacyAvatar : undefined}
+      avatarUrl={
+        own && legacyAvatar && /^https?:\/\//i.test(legacyAvatar)
+          ? legacyAvatar
+          : undefined
+      }
       fallback={own ? initials : <UserRound aria-hidden="true" />}
     />
   );

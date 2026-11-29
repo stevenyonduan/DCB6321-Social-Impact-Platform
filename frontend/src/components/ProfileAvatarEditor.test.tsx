@@ -248,7 +248,9 @@ describe('own profile avatar', () => {
 
     await screen.findByText('Profile photo saved.');
     await waitFor(() =>
-      expect(display(view.container)?.getAttribute('src')).toBe('blob:avatar-2'),
+      expect(display(view.container)?.getAttribute('src')).toBe(
+        'blob:avatar-2',
+      ),
     );
     expect(fetch).toHaveBeenCalledOnce();
     const [url, request] = fetch.mock.calls[0];
