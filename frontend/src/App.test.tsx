@@ -2461,6 +2461,143 @@ describe('profile page', () => {
   });
 });
 
+describe('member profiles', () => {
+  const memberId = '487c28a7-f0d2-4fd8-91b6-5ed67b238f9f';
+  const commenterId = '1cb0773c-6ada-44b3-8e39-ea6602b1c654';
+  const path = `/members/${memberId}`;
+  const memberApi = `/api/users/${memberId}`;
+  const author = {
+    id: memberId,
+    firstName: 'Jordan',
+    lastName: 'Davis',
+    avatarUrl: `profile-avatars/avatars/${memberId}/75ae3610-ac80-4a9b-b393-6f57217f0737.png`,
+  };
+  const member = { ...author, bio: 'I organize neighborhood cleanups.' };
+  const post = {
+    id: 'c597c9f7-4c4f-4c71-83aa-866fa418a5ee',
+    authorId: memberId,
+    author,
+    textContent: 'Meet at the park gate.',
+    imageReference: null,
+    createdAt: '2026-11-17T00:00:00Z',
+    likeCount: 0,
+    commentCount: 1,
+    liked: false,
+    saved: false,
+  };
+
+  it('links post and comment authors and renders the member’s photo, bio and activity', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    const photoSrc = 'blob:member-profile-photo';
+    const revoke = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => photoSrc);
+        static revokeObjectURL = revoke;
+      },
+    );
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === memberApi)
+        return json({ ...member, email: 'private@example.test' });
+      if (url === `${memberApi}/avatar`)
+        return new Response(new Blob(['photo'], { type: 'image/png' }), {
+          headers: { 'Content-Type': 'image/png' },
+        });
+      if (url === feedPath) return json({ ...emptyFeed, items: [post] });
+      if (url === `/api/posts/${post.id}/comments?page=0&size=100`)
+        return json({
+          items: [
+            {
+              id: 'comment',
+              postId: post.id,
+              authorId: commenterId,
+              author: {
+                id: commenterId,
+                firstName: 'Jamie',
+                lastName: 'Park',
+                avatarUrl: null,
+              },
+              content: 'I’ll be there.',
+              createdAt: post.createdAt,
+            },
+          ],
+          page: 0,
+          size: 100,
+          hasNext: false,
+        });
+      throw new Error('Unexpected request');
+    });
+
+    const user = userEvent.setup();
+    const view = render(<App />);
+    const name = await screen.findByRole('link', { name: 'Jordan Davis' });
+    expect(name.getAttribute('href')).toBe(path);
+    const card = within(name.closest('article')!);
+    await user.click(card.getByRole('button', { name: 'Comment' }));
+    expect(
+      (await card.findByRole('link', { name: 'Jamie Park' })).getAttribute(
+        'href',
+      ),
+    ).toBe(`/members/${commenterId}`);
+    expect(card.getByText('JP')).toBeTruthy();
+    await user.click(name);
+    await screen.findByRole('heading', { name: 'Jordan Davis', level: 1 });
+    expect(screen.getByText(member.bio)).toBeTruthy();
+    expect(await screen.findByText(post.textContent)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector('.profile-avatar img')
+          ?.getAttribute('src'),
+      ).toBe(photoSrc),
+    );
+    expect(screen.queryByRole('button', { name: 'Edit profile' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Saved posts' })).toBeNull();
+    expect(screen.queryByText('private@example.test')).toBeNull();
+    expect(fetch).toHaveBeenCalledWith(
+      `${memberApi}/avatar`,
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer access-token',
+        }),
+      }),
+    );
+
+    view.unmount();
+    expect(revoke).toHaveBeenCalledWith(photoSrc);
+  });
+
+  it('preserves a direct member link through sign-in and explains missing profiles', async () => {
+    window.history.replaceState(null, '', path);
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/auth/login') return json(result());
+      if (url === '/api/users/me') return json(profile);
+      if (url === memberApi) return json({ code: 'MEMBER_NOT_FOUND' }, 404);
+      throw new Error('Unexpected request');
+    });
+    const view = render(<App />);
+    await screen.findByLabelText('Email address');
+    expect(window.location.pathname).toBe('/login');
+    expect(new URLSearchParams(window.location.search).get('next')).toBe(path);
+    expect(fetch).not.toHaveBeenCalled();
+
+    view.unmount();
+    render(<App />);
+    const user = await fill();
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This member profile is unavailable.',
+    );
+    expect(window.location.pathname).toBe(path);
+    expect(
+      screen.getByRole('link', { name: 'Back to Home' }).getAttribute('href'),
+    ).toBe('/home');
+  });
+});
+
 describe('shared post pages and author actions', () => {
   const postId = 'c597c9f7-4c4f-4c71-83aa-866fa418a5ee';
   const postRoute = `/posts/${postId}`;
@@ -2933,7 +3070,8 @@ describe('organization event attendee lists', () => {
     await userEvent.click(trigger);
     const dialog = within(screen.getByRole('dialog', { name: 'Attendees' }));
     expect(dialog.getByText(event.title)).toBeTruthy();
-    const name = await dialog.findByText('Alex Volunteer');
+    const name = await dialog.findByRole('link', { name: 'Alex Volunteer' });
+    expect(name.getAttribute('href')).toBe(`/members/${attendee.userId}`);
     expect(name.closest('li')?.querySelector('time')?.dateTime).toBe(
       attendee.registeredAt,
     );

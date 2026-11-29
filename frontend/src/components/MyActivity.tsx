@@ -6,9 +6,15 @@ import { CommunityPost, type CommunityAccount } from './CommunityPost';
 const batchSize = 5;
 const lastFeedPage = 10_000;
 
-export function MyActivity({ account }: { account: CommunityAccount }) {
+export function MyActivity({
+  account,
+  authorId = account.profile.id,
+}: {
+  account: CommunityAccount;
+  authorId?: string;
+}) {
   const { accessToken, onUnauthorized, profile } = account;
-  const authorId = profile.id;
+  const own = authorId === profile.id;
   const [posts, setPosts] = useState<Post[]>([]);
   const [removal, setRemoval] = useState('');
   const removalFeedback = useRef<HTMLParagraphElement>(null);
@@ -160,11 +166,15 @@ export function MyActivity({ account }: { account: CommunityAccount }) {
         </p>
       )}
       {status === 'done' && posts.length === 0 && (
-        <p className="profile-empty">You haven’t posted yet.</p>
+        <p className="profile-empty">
+          {own ? 'You haven’t posted yet.' : 'No posts yet.'}
+        </p>
       )}
       {status === 'error' && (
         <p className="form-error" role="alert">
-          Couldn’t load your activity.
+          {own
+            ? 'Couldn’t load your activity.'
+            : 'Couldn’t load this member’s activity.'}
         </p>
       )}
       {(status === 'more' || status === 'error') && (

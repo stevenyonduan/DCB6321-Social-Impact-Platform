@@ -10,6 +10,7 @@ import type { Page } from './navigation';
 import {
   getPage,
   isAccountPage,
+  isMemberPage,
   isOrganizationPage,
   isPostPage,
   NavigationContext,
@@ -32,8 +33,17 @@ const PostDetail = lazy(() =>
   })),
 );
 
+const MemberProfile = lazy(() =>
+  import('./pages/MemberProfile').then(({ MemberProfile }) => ({
+    default: MemberProfile,
+  })),
+);
+
 const pageTitles: Record<
-  Exclude<Page, `organizations/${string}` | `posts/${string}`>,
+  Exclude<
+    Page,
+    `organizations/${string}` | `posts/${string}` | `members/${string}`
+  >,
   string
 > = {
   landing: 'Making Service Social',
@@ -45,14 +55,14 @@ const pageTitles: Record<
   'profile/saved-posts': 'Saved posts',
 };
 
-function postAfterSignIn() {
+function pageAfterSignIn() {
   const requested = new URLSearchParams(window.location.search).get('next');
   const route = requested?.startsWith('/') ? requested.slice(1) : '';
-  return isPostPage(route) ? route : undefined;
+  return isPostPage(route) || isMemberPage(route) ? route : undefined;
 }
 
-function accountPath(mode: 'login' | 'signup', post: string) {
-  return `/${mode}?${new URLSearchParams({ next: `/${post}` })}`;
+function accountPath(mode: 'login' | 'signup', page: string) {
+  return `/${mode}?${new URLSearchParams({ next: `/${page}` })}`;
 }
 
 export default function App() {
@@ -67,11 +77,12 @@ export default function App() {
   const accountPage = isAccountPage(page);
   const redirectToLogin = accountPage && state.status === 'anonymous';
   const visiblePage = redirectToLogin ? 'login' : page;
-  const returnPost = isPostPage(page)
-    ? page
-    : page === 'login' || page === 'signup'
-      ? postAfterSignIn()
-      : undefined;
+  const returnPage =
+    isPostPage(page) || isMemberPage(page)
+      ? page
+      : page === 'login' || page === 'signup'
+        ? pageAfterSignIn()
+        : undefined;
 
   useEffect(() => {
     const onPopState = () => setPage(getPage());
@@ -84,23 +95,25 @@ export default function App() {
       window.history.replaceState(
         null,
         '',
-        returnPost ? accountPath('login', returnPost) : '/login',
+        returnPage ? accountPath('login', returnPage) : '/login',
       );
     }
     const title = isOrganizationPage(visiblePage)
       ? 'Organization profile'
       : isPostPage(visiblePage)
         ? 'Post'
-        : pageTitles[visiblePage];
+        : isMemberPage(visiblePage)
+          ? 'Member profile'
+          : pageTitles[visiblePage];
     document.title = `${title} | SOW`;
     main.current?.focus();
     window.scrollTo(0, 0);
-  }, [redirectToLogin, returnPost, state.status, visiblePage]);
+  }, [redirectToLogin, returnPage, state.status, visiblePage]);
 
   function navigate(next: Page) {
     const path =
-      (next === 'login' || next === 'signup') && returnPost
-        ? accountPath(next, returnPost)
+      (next === 'login' || next === 'signup') && returnPage
+        ? accountPath(next, returnPage)
         : next === 'landing'
           ? '/'
           : `/${next}`;
@@ -136,7 +149,7 @@ export default function App() {
                 await signIn(visiblePage, input, signal);
                 if (!signal.aborted)
                   navigate(
-                    returnPost ??
+                    returnPage ??
                       (isOrganizationPage(page) ||
                       page === 'events' ||
                       page === 'profile/saved-posts'
@@ -213,6 +226,21 @@ export default function App() {
             <PostDetail
               key={`${state.profile.id}/${visiblePage}`}
               id={visiblePage.slice('posts/'.length).toLowerCase()}
+              account={{ ...state, onUnauthorized: expireSession }}
+            />
+          </Suspense>
+        )}
+        {isMemberPage(visiblePage) && state.status === 'ready' && (
+          <Suspense
+            fallback={
+              <p className="content-width" role="status">
+                Loading member profile…
+              </p>
+            }
+          >
+            <MemberProfile
+              key={`${state.profile.id}/${visiblePage}`}
+              id={visiblePage.slice('members/'.length).toLowerCase()}
               account={{ ...state, onUnauthorized: expireSession }}
             />
           </Suspense>

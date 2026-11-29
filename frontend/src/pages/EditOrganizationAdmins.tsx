@@ -13,7 +13,9 @@ import {
   removeOrganizationAdmin,
   type OrganizationTeamMember,
 } from '../api/organizations';
-import { ProfileAvatar } from '../components/ProfileAvatar';
+import { memberName } from '../api/members';
+import { MemberAvatar } from '../components/MemberAvatar';
+import { MemberNameLink } from '../components/MemberNameLink';
 
 type AdminEditorProps = {
   accessToken: string;
@@ -66,10 +68,6 @@ export function EditOrganizationAdmins({
       )}
     </>
   );
-}
-
-function memberName(member: OrganizationTeamMember) {
-  return `${member.firstName} ${member.lastName}`;
 }
 
 function EditAdminsDialog({
@@ -253,13 +251,18 @@ function EditAdminsDialog({
             {admins.map((member) => (
               <li key={member.id}>
                 <div className="organization-admin-row">
-                  <ProfileAvatar
-                    avatarUrl={member.avatarUrl}
+                  <MemberAvatar
+                    member={{ ...member, avatarUrl: member.avatarUrl ?? null }}
+                    accessToken={accessToken}
                     className="organization-admin-avatar"
                     fallback={<UserRound />}
                   />
                   <div className="organization-admin-identity">
-                    <p>{memberName(member)}</p>
+                    <p>
+                      <MemberNameLink id={member.id}>
+                        {memberName(member)}
+                      </MemberNameLink>
+                    </p>
                     {member.email && (
                       <p className="organization-admin-email">{member.email}</p>
                     )}

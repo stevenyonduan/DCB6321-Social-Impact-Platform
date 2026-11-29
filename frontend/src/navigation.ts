@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 
 type OrganizationPage = `organizations/${string}`;
+type MemberPage = `members/${string}`;
 export type PostPage = `posts/${string}`;
 export type Page =
   | 'landing'
@@ -11,6 +12,7 @@ export type Page =
   | 'profile'
   | 'profile/saved-posts'
   | OrganizationPage
+  | MemberPage
   | PostPage;
 export const NavigationContext = createContext<(page: Page) => void>(() => {});
 
@@ -24,6 +26,10 @@ export function isPostPage(page: string): page is PostPage {
   return /^posts\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(page);
 }
 
+export function isMemberPage(page: string): page is MemberPage {
+  return /^members\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(page);
+}
+
 export function isAccountPage(page: Page) {
   return (
     page === 'home' ||
@@ -31,6 +37,7 @@ export function isAccountPage(page: Page) {
     page === 'profile' ||
     page === 'profile/saved-posts' ||
     isOrganizationPage(page) ||
+    isMemberPage(page) ||
     isPostPage(page)
   );
 }
@@ -44,6 +51,7 @@ export function getPage(): Page {
   if (path === '/profile') return 'profile';
   if (path === '/profile/saved-posts') return 'profile/saved-posts';
   const route = path.slice(1);
-  if (isOrganizationPage(route) || isPostPage(route)) return route;
+  if (isOrganizationPage(route) || isPostPage(route) || isMemberPage(route))
+    return route;
   return 'landing';
 }

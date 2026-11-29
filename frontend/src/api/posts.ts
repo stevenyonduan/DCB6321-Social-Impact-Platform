@@ -1,19 +1,13 @@
 import { ApiError, object, request } from './auth';
-
-export type MemberAuthor = {
-  id: string;
-  firstName: string;
-  lastName: string;
-  avatarUrl: string | null;
-};
+import { isAuthorSummary, type AuthorSummary } from './members';
 
 export type Post = {
   authorType?: 'MEMBER' | 'ORGANIZATION';
   organizationId?: string | null;
   organization?: { id: string; name: string } | null;
-  author?: MemberAuthor;
   id: string;
   authorId: string;
+  author?: AuthorSummary;
   textContent: string | null;
   imageReference: string | null;
   createdAt: string;
@@ -24,10 +18,10 @@ export type Post = {
 };
 
 export type PostComment = {
-  author?: MemberAuthor;
   id: string;
   postId: string;
   authorId: string;
+  author?: AuthorSummary;
   content: string;
   createdAt: string;
 };
@@ -63,7 +57,6 @@ function isCount(value: unknown) {
 }
 
 function validVisibleAuthor(value: Record<string, unknown>) {
-  if (value.author !== undefined && !isMemberAuthor(value.author)) return false;
   if (value.authorType === 'ORGANIZATION')
     return (
       isId(value.organizationId) &&
@@ -79,21 +72,13 @@ function validVisibleAuthor(value: Record<string, unknown>) {
   );
 }
 
-function isMemberAuthor(value: unknown): value is MemberAuthor {
-  return (
-    object(value) &&
-    isId(value.id) &&
-    typeof value.firstName === 'string' &&
-    typeof value.lastName === 'string' &&
-    (value.avatarUrl === null || typeof value.avatarUrl === 'string')
-  );
-}
-
 function isPost(value: unknown): value is Post {
   return (
     object(value) &&
     isId(value.id) &&
     isId(value.authorId) &&
+    (value.author === undefined ||
+      isAuthorSummary(value.author, value.authorId)) &&
     validVisibleAuthor(value) &&
     (value.textContent === null || typeof value.textContent === 'string') &&
     (value.imageReference === null ||
@@ -111,8 +96,9 @@ function isComment(value: unknown, postId: string): value is PostComment {
     object(value) &&
     isId(value.id) &&
     value.postId === postId &&
-    (value.author === undefined || isMemberAuthor(value.author)) &&
     isId(value.authorId) &&
+    (value.author === undefined ||
+      isAuthorSummary(value.author, value.authorId)) &&
     typeof value.content === 'string' &&
     isTimestamp(value.createdAt)
   );

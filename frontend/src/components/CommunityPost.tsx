@@ -8,12 +8,14 @@ import {
 } from 'react';
 import { Bookmark, Heart, MessageCircle, UserRound } from 'lucide-react';
 import { ApiError, type Profile } from '../api/auth';
+import { memberInitials, memberName, type AuthorSummary } from '../api/members';
+import { MemberAvatar } from './MemberAvatar';
+import { MemberNameLink } from './MemberNameLink';
 import {
   createComment,
   deleteComment,
   loadComments,
   updatePostInteraction,
-  type MemberAuthor,
   type Post,
   type PostComment,
 } from '../api/posts';
@@ -22,6 +24,8 @@ import { ActionMenu } from './ActionMenu';
 import { FormDialog } from './FormDialog';
 import { PostOptions } from './PostOptions';
 import { OwnAvatarContext } from '../auth/ownAvatar';
+import { isOrganizationPage } from '../navigation';
+import { PageLink } from './PageLink';
 import { ProfileAvatar } from './ProfileAvatar';
 
 export type CommunityAccount = {
@@ -44,27 +48,48 @@ function age(timestamp: string, now: number) {
     : relativeTime.format(-Math.floor(hours / 24), 'day');
 }
 
-function authorName(profile: Profile, authorId: string, author?: MemberAuthor) {
-  if (author) return `${author.firstName} ${author.lastName}`;
-  return authorId === profile.id
-    ? `${profile.firstName} ${profile.lastName}`
-    : 'Community member';
+function CommunityAuthorName({
+  profile,
+  authorId,
+  author,
+}: {
+  profile: Profile;
+  authorId: string;
+  author?: AuthorSummary;
+}) {
+  const own = authorId === profile.id;
+  const identity = own ? profile : author;
+  return (
+    <MemberNameLink id={authorId} own={own}>
+      {(identity && memberName(identity)) || 'Community member'}
+    </MemberNameLink>
+  );
 }
 
 export function CommunityAvatar({
   profile,
   authorId,
+  author,
+  accessToken,
 }: {
   profile: Profile;
   authorId: string;
+  author?: AuthorSummary;
+  accessToken?: string;
 }) {
   const ownAvatar = useContext(OwnAvatarContext);
   const own = authorId === profile.id;
   const legacyAvatar = profile.avatarUrl;
-  const initials = [profile.firstName, profile.lastName]
-    .map((name) => Array.from(name.trim())[0])
-    .join('')
-    .toUpperCase();
+  if (!own && author && accessToken) {
+    return (
+      <MemberAvatar
+        as="span"
+        member={author}
+        accessToken={accessToken}
+        className="person-avatar community-avatar"
+      />
+    );
+  }
   return (
     <ProfileAvatar
       as="span"
@@ -75,7 +100,9 @@ export function CommunityAvatar({
           ? legacyAvatar
           : undefined
       }
-      fallback={own ? initials : <UserRound aria-hidden="true" />}
+      fallback={
+        own ? memberInitials(profile) : <UserRound aria-hidden="true" />
+      }
     />
   );
 }
@@ -94,6 +121,7 @@ export function CommunityPost({
   onRemove: (deleted: boolean) => void;
 }) {
   const { profile, accessToken, onUnauthorized } = account;
+  const organizationPage = `organizations/${post.organization?.id ?? ''}`;
   const [now] = useState(Date.now);
   const [commentsOpen, setCommentsOpen] = useState<
     'automatic' | 'manual' | false
@@ -157,13 +185,33 @@ export function CommunityPost({
               fallback={post.organization?.name.slice(0, 1).toUpperCase()}
             />
           ) : (
-            <CommunityAvatar profile={profile} authorId={post.authorId} />
+            <CommunityAvatar
+              profile={profile}
+              authorId={post.authorId}
+              author={post.author}
+              accessToken={accessToken}
+            />
           )}
           <div>
             <h3 id={titleId}>
-              {post.authorType === 'ORGANIZATION'
-                ? post.organization?.name
-                : authorName(profile, post.authorId, post.author)}
+              {post.authorType === 'ORGANIZATION' ? (
+                isOrganizationPage(organizationPage) ? (
+                  <PageLink
+                    className="profile-name-link"
+                    page={organizationPage}
+                  >
+                    {post.organization?.name}
+                  </PageLink>
+                ) : (
+                  post.organization?.name
+                )
+              ) : (
+                <CommunityAuthorName
+                  profile={profile}
+                  authorId={post.authorId}
+                  author={post.author}
+                />
+              )}
             </h3>
             <p>
               {post.authorType === 'ORGANIZATION'
@@ -407,10 +455,19 @@ function PostComments({
         <ul className="post-comment-list">
           {thread.map((comment) => (
             <li key={comment.id}>
-              <CommunityAvatar profile={profile} authorId={comment.authorId} />
+              <CommunityAvatar
+                profile={profile}
+                authorId={comment.authorId}
+                author={comment.author}
+                accessToken={accessToken}
+              />
               <div className="post-comment-content">
                 <strong>
-                  {authorName(profile, comment.authorId, comment.author)}
+                  <CommunityAuthorName
+                    profile={profile}
+                    authorId={comment.authorId}
+                    author={comment.author}
+                  />
                 </strong>
                 {' · '}
                 <time dateTime={comment.createdAt}>
