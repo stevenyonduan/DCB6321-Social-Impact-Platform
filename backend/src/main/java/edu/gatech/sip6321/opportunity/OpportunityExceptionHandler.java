@@ -1,5 +1,6 @@
 package edu.gatech.sip6321.opportunity;
 
+import edu.gatech.sip6321.account.interests.UnknownInterestException;
 import edu.gatech.sip6321.auth.ProfileFailure;
 import edu.gatech.sip6321.auth.SignupExceptionHandler;
 import edu.gatech.sip6321.organization.OrganizationFailure;
@@ -14,8 +15,14 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.*;
 
-@RestControllerAdvice(assignableTypes = OpportunityController.class)
+@RestControllerAdvice(
+        assignableTypes = {OpportunityController.class, OpportunityDiscoveryController.class})
 public class OpportunityExceptionHandler {
+    @ExceptionHandler(UnknownInterestException.class)
+    ResponseEntity<SignupExceptionHandler.Error> unknownInterest() {
+        return error(400, "UNKNOWN_INTEREST", "Choose interests from the current catalog.");
+    }
+
     @ExceptionHandler(OpportunityFailure.class)
     ResponseEntity<SignupExceptionHandler.Error> failure(OpportunityFailure failure) {
         return error(failure.status(), failure.code(), failure.getMessage());

@@ -18,7 +18,8 @@ public class OpportunityRequestFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !path(request)
-                .matches("/api/organizations/[^/]+/opportunities|/api/opportunities/[^/]+/image");
+                .matches(
+                        "/api/organizations/[^/]+/opportunities|/api/opportunities|/api/opportunities/[^/]+/image");
     }
 
     @Override

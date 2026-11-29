@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 @ConditionalOnProperty(name = "SIP_AUTH_ENABLED", havingValue = "true")
-class InterestRepository {
+public class InterestRepository {
     // All SQL identifiers come from this closed set. Request values are bound parameters.
     enum Scope {
         USER("user_interests", "user_id", "users"),
@@ -32,6 +32,17 @@ class InterestRepository {
 
     InterestRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /** Validates catalog IDs without loading the catalog or changing any selections. */
+    public void requireKnownIds(Set<UUID> ids) {
+        if (ids.isEmpty()) return;
+        int known =
+                jdbc.sql("SELECT count(*) FROM public.interests WHERE id = ANY(:ids)")
+                        .param("ids", new SqlArrayValue("uuid", ids.toArray()))
+                        .query(Integer.class)
+                        .single();
+        if (known != ids.size()) throw new UnknownInterestException();
     }
 
     List<InterestOption> catalog() {

@@ -1,5 +1,16 @@
 # Security and privacy
 
+## Global opportunity discovery
+
+`GET /api/opportunities` verifies the Bearer token and provisioned account through the existing
+ProfileService/OrganizationAuthorization account path on each request. All application accounts,
+including volunteers with no organization membership, can discover upcoming events across
+organizations. Filters do not grant management rights or use personal interest selections.
+The dedicated card DTO exposes event details and organizer ID/name while omitting creator,
+account and private management data. SQL parameters are bound; errors are sanitized and responses
+use no-store. Additive V009 supplies only a global start/ID index, preserving RLS and browser
+revocations. [Full discovery contract](../backend/OPPORTUNITIES.md#global-upcoming-discovery).
+
 ## Approved internal registration authorization
 
 [Registration](../backend/EVENT_REGISTRATIONS.md) reuses ProfileService's Supabase token verification
