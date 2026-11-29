@@ -16,6 +16,7 @@ public class SocialRequestFilter extends OncePerRequestFilter {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         return !(path.equals("/api/posts")
                 || path.startsWith("/api/posts/")
+                || path.equals("/api/organizations/me/posts")
                 || path.equals("/api/users/me/saved-posts"));
     }
 
@@ -33,7 +34,9 @@ public class SocialRequestFilter extends OncePerRequestFilter {
                                 .startsWith("multipart/form-data");
         if (multipart) {
             String path = request.getRequestURI().substring(request.getContextPath().length());
-            if (!(request.getMethod().equals("POST") && path.equals("/api/posts"))
+            if (!(request.getMethod().equals("POST")
+                            && (path.equals("/api/posts")
+                                    || path.equals("/api/organizations/me/posts")))
                     && !(request.getMethod().equals("PUT")
                             && path.matches("/api/posts/[^/]+/image"))) {
                 error(response, 400, "INVALID_REQUEST");

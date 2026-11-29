@@ -17,6 +17,12 @@ public class SocialExceptionHandler {
         return error(f.status(), f.code(), f.getMessage());
     }
 
+    @ExceptionHandler(edu.gatech.sip6321.organization.OrganizationFailure.class)
+    ResponseEntity<SignupExceptionHandler.Error> organization(
+            edu.gatech.sip6321.organization.OrganizationFailure f) {
+        return error(f.status(), f.code(), f.getMessage());
+    }
+
     @ExceptionHandler(ProfileFailure.class)
     ResponseEntity<SignupExceptionHandler.Error> auth(ProfileFailure f) {
         return error(f.status(), f.code(), f.getMessage());

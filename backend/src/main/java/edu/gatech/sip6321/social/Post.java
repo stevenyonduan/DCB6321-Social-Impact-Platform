@@ -53,6 +53,16 @@ public class Post {
         return p;
     }
 
+    static Post create(UUID author, UUID organization, String text, String image) {
+        var p = create(author, text, image);
+        p.organizationId = organization;
+        return p;
+    }
+
+    UUID organizationId() {
+        return organizationId;
+    }
+
     UUID id() {
         return id;
     }

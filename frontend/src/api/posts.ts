@@ -2,6 +2,9 @@ import { ApiError, object, request } from './auth';
 import { isAuthorSummary, type AuthorSummary } from './members';
 
 export type Post = {
+  authorType?: 'MEMBER' | 'ORGANIZATION';
+  organizationId?: string | null;
+  organization?: { id: string; name: string } | null;
   id: string;
   authorId: string;
   author?: AuthorSummary;
@@ -53,6 +56,22 @@ function isCount(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+function validVisibleAuthor(value: Record<string, unknown>) {
+  if (value.authorType === 'ORGANIZATION')
+    return (
+      isId(value.organizationId) &&
+      object(value.organization) &&
+      value.organization.id === value.organizationId &&
+      typeof value.organization.name === 'string' &&
+      value.organization.name.length > 0
+    );
+  return (
+    (value.authorType === undefined || value.authorType === 'MEMBER') &&
+    (value.organizationId === undefined || value.organizationId === null) &&
+    (value.organization === undefined || value.organization === null)
+  );
+}
+
 function isPost(value: unknown): value is Post {
   return (
     object(value) &&
@@ -60,6 +79,7 @@ function isPost(value: unknown): value is Post {
     isId(value.authorId) &&
     (value.author === undefined ||
       isAuthorSummary(value.author, value.authorId)) &&
+    validVisibleAuthor(value) &&
     (value.textContent === null || typeof value.textContent === 'string') &&
     (value.imageReference === null ||
       typeof value.imageReference === 'string') &&
@@ -241,6 +261,7 @@ export async function createPost(
   image: File | null,
   token: string,
   signal: AbortSignal,
+  asOrganization = false,
 ) {
   const requestHeaders = headers(token);
   let body: string | FormData;
@@ -254,7 +275,7 @@ export async function createPost(
     body = jsonBody({ textContent: text });
   }
   return request(
-    '/posts',
+    asOrganization ? '/organizations/me/posts' : '/posts',
     {
       method: 'POST',
       headers: image

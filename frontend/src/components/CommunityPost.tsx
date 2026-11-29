@@ -175,22 +175,37 @@ export function CommunityPost({
     <article className="post-card" aria-labelledby={titleId}>
       <div className="post-card-header">
         <div className="post-author">
-          <CommunityAvatar
-            profile={profile}
-            authorId={post.authorId}
-            author={post.author}
-            accessToken={accessToken}
-          />
+          {post.authorType === 'ORGANIZATION' ? (
+            <ProfileAvatar
+              as="span"
+              className="person-avatar community-avatar"
+              fallback={post.organization?.name.slice(0, 1).toUpperCase()}
+            />
+          ) : (
+            <CommunityAvatar
+              profile={profile}
+              authorId={post.authorId}
+              author={post.author}
+              accessToken={accessToken}
+            />
+          )}
           <div>
             <h3 id={titleId}>
-              <CommunityAuthorName
-                profile={profile}
-                authorId={post.authorId}
-                author={post.author}
-              />
+              {post.authorType === 'ORGANIZATION' ? (
+                post.organization?.name
+              ) : (
+                <CommunityAuthorName
+                  profile={profile}
+                  authorId={post.authorId}
+                  author={post.author}
+                />
+              )}
             </h3>
             <p>
-              Volunteer ·{' '}
+              {post.authorType === 'ORGANIZATION'
+                ? 'Organization'
+                : 'Volunteer'}{' '}
+              ·{' '}
               <time dateTime={post.createdAt}>{age(post.createdAt, now)}</time>
             </p>
           </div>

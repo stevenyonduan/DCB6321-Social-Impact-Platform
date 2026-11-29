@@ -48,6 +48,28 @@ public class SocialController {
                 .body(social.create(auth(headers), request.getParameter("textContent"), image));
     }
 
+    @PostMapping(path = "/api/organizations/me/posts", consumes = "application/json")
+    public ResponseEntity<PostResponse> createOrganization(
+            @RequestHeader HttpHeaders headers, @RequestBody JsonNode body) {
+        return ResponseEntity.status(201)
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        social.createOrganization(
+                                auth(headers), SocialBody.text(body, "textContent"), null));
+    }
+
+    @PostMapping(path = "/api/organizations/me/posts", consumes = "multipart/form-data")
+    public ResponseEntity<PostResponse> createOrganizationImage(
+            @RequestHeader HttpHeaders headers, MultipartHttpServletRequest request)
+            throws Exception {
+        var image = ImageMultipart.read(request, true);
+        return ResponseEntity.status(201)
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        social.createOrganization(
+                                auth(headers), request.getParameter("textContent"), image));
+    }
+
     @GetMapping("/api/posts")
     public ResponseEntity<SocialPage<PostResponse>> feed(
             @RequestHeader HttpHeaders headers,
