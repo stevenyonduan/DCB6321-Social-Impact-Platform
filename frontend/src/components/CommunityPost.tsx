@@ -13,6 +13,7 @@ import {
   deleteComment,
   loadComments,
   updatePostInteraction,
+  type MemberAuthor,
   type Post,
   type PostComment,
 } from '../api/posts';
@@ -43,7 +44,8 @@ function age(timestamp: string, now: number) {
     : relativeTime.format(-Math.floor(hours / 24), 'day');
 }
 
-function authorName(profile: Profile, authorId: string) {
+function authorName(profile: Profile, authorId: string, author?: MemberAuthor) {
+  if (author) return `${author.firstName} ${author.lastName}`;
   return authorId === profile.id
     ? `${profile.firstName} ${profile.lastName}`
     : 'Community member';
@@ -148,11 +150,26 @@ export function CommunityPost({
     <article className="post-card" aria-labelledby={titleId}>
       <div className="post-card-header">
         <div className="post-author">
-          <CommunityAvatar profile={profile} authorId={post.authorId} />
+          {post.authorType === 'ORGANIZATION' ? (
+            <ProfileAvatar
+              as="span"
+              className="person-avatar community-avatar"
+              fallback={post.organization?.name.slice(0, 1).toUpperCase()}
+            />
+          ) : (
+            <CommunityAvatar profile={profile} authorId={post.authorId} />
+          )}
           <div>
-            <h3 id={titleId}>{authorName(profile, post.authorId)}</h3>
+            <h3 id={titleId}>
+              {post.authorType === 'ORGANIZATION'
+                ? post.organization?.name
+                : authorName(profile, post.authorId, post.author)}
+            </h3>
             <p>
-              Volunteer ·{' '}
+              {post.authorType === 'ORGANIZATION'
+                ? 'Organization'
+                : 'Volunteer'}{' '}
+              ·{' '}
               <time dateTime={post.createdAt}>{age(post.createdAt, now)}</time>
             </p>
           </div>
@@ -392,7 +409,9 @@ function PostComments({
             <li key={comment.id}>
               <CommunityAvatar profile={profile} authorId={comment.authorId} />
               <div className="post-comment-content">
-                <strong>{authorName(profile, comment.authorId)}</strong>
+                <strong>
+                  {authorName(profile, comment.authorId, comment.author)}
+                </strong>
                 {' · '}
                 <time dateTime={comment.createdAt}>
                   {age(comment.createdAt, now)}

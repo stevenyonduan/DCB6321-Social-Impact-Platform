@@ -24,6 +24,11 @@ export function PostComposer({
   onPosted: (post: Post) => void;
 }) {
   const { profile, accessToken, onUnauthorized } = account;
+  const canPublishOrganization =
+    Boolean(profile.organizationId) &&
+    (profile.organizationRole === 'OWNER' ||
+      profile.organizationRole === 'ADMIN');
+  const [asOrganization, setAsOrganization] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [text, setText] = useState('');
   const [image, setImage] = useState<File | null>(null);
@@ -66,6 +71,7 @@ export function PostComposer({
   function close() {
     setExpanded(false);
     setText('');
+    setAsOrganization(false);
     setImage(null);
     setPreview('');
     setError('');
@@ -86,6 +92,7 @@ export function PostComposer({
         image,
         accessToken,
         controller.signal,
+        canPublishOrganization && asOrganization,
       );
       if (controller.signal.aborted) return;
       onPosted(post);
@@ -121,6 +128,21 @@ export function PostComposer({
       <CommunityAvatar profile={profile} authorId={profile.id} />
       {expanded ? (
         <form onSubmit={(event) => void submit(event)}>
+          {canPublishOrganization && (
+            <label>
+              Publish as
+              <select
+                value={asOrganization ? 'organization' : 'member'}
+                disabled={saving}
+                onChange={(event) =>
+                  setAsOrganization(event.target.value === 'organization')
+                }
+              >
+                <option value="member">Myself</option>
+                <option value="organization">My organization</option>
+              </select>
+            </label>
+          )}
           <label>
             Write a post
             <textarea

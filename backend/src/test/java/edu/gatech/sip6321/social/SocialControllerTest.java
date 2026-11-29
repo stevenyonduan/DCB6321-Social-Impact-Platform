@@ -13,6 +13,7 @@ import java.util.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -45,13 +46,14 @@ class SocialControllerTest {
     @MockitoBean Clock clock;
     UUID id = SocialServiceTest.ID, user = SocialServiceTest.USER;
     Post p;
+    User account;
     String path;
 
     @BeforeEach
     void setup() {
         path = "/api/posts/" + id;
         when(auth.verifyAccessToken("test")).thenReturn(user);
-        var account = mock(User.class);
+        account = mock(User.class);
         when(account.getId()).thenReturn(user);
         when(account.getRole()).thenReturn(UserRole.STANDARD);
         when(users.getById(user)).thenReturn(account);
@@ -74,7 +76,9 @@ class SocialControllerTest {
                                         1,
                                         2,
                                         true,
-                                        false)));
+                                        false,
+                                        PostResponse.AuthorType.MEMBER,
+                                        null)));
         when(posts.feed(eq(user), any())).thenReturn(new SliceImpl<>(List.of()));
         when(posts.saved(eq(user), any())).thenReturn(new SliceImpl<>(List.of()));
         when(clock.instant()).thenReturn(SocialServiceTest.NOW);
@@ -152,6 +156,9 @@ class SocialControllerTest {
                 "userId",
                 "organizationId",
                 "role",
+                "organizationRole",
+                "authorType",
+                "organization",
                 "createdAt",
                 "updatedAt",
                 "id",
@@ -159,7 +166,8 @@ class SocialControllerTest {
                 "other"
             })
     void rejectsProtectedAndUnknownFieldsIncludingNull(String field) throws Exception {
-        for (String route : List.of("/api/posts", path, path + "/comments")) {
+        for (String route :
+                List.of("/api/posts", "/api/organizations/me/posts", path, path + "/comments")) {
             var request = route.equals(path) ? patch(route) : post(route);
             mvc.perform(
                             request.header("Authorization", "Bearer test")
@@ -195,6 +203,9 @@ class SocialControllerTest {
         var requests =
                 List.of(
                         post("/api/posts")
+                                .contentType("application/json")
+                                .content("{\"textContent\":\"Hello\"}"),
+                        post("/api/organizations/me/posts")
                                 .contentType("application/json")
                                 .content("{\"textContent\":\"Hello\"}"),
                         get("/api/posts"),
@@ -338,5 +349,80 @@ class SocialControllerTest {
                         header().string(
                                         "Access-Control-Allow-Origin",
                                         "https://frontend.example.test"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OWNER", "ADMIN"})
+    void organizationJsonUsesPersistedIdentity(String role) throws Exception {
+        UUID org = UUID.randomUUID();
+        when(account.getOrganizationId()).thenReturn(org);
+        when(account.getOrganizationRole()).thenReturn(OrganizationRole.valueOf(role));
+        mvc.perform(
+                        post("/api/organizations/me/posts")
+                                .header("Authorization", "Bearer test")
+                                .contentType("application/json")
+                                .content("{\"textContent\":\"Update\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        var captured = ArgumentCaptor.forClass(Post.class);
+        verify(posts).saveAndFlush(captured.capture());
+        assertThat(captured.getValue().organizationId()).isEqualTo(org);
+        captured.getValue().own(user);
+    }
+
+    @Test
+    void organizationAuthorizationErrorsAreForbiddenAndSafe() throws Exception {
+        mvc.perform(
+                        post("/api/organizations/me/posts")
+                                .header("Authorization", "Bearer test")
+                                .contentType("application/json")
+                                .content("{\"textContent\":\"Update\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        when(p.organizationId()).thenReturn(UUID.randomUUID());
+        for (var request :
+                List.of(
+                        patch(path)
+                                .contentType("application/json")
+                                .content("{\"textContent\":\"x\"}"),
+                        delete(path),
+                        delete(path + "/image"),
+                        multipart(path + "/image")
+                                .file(ValidatedImageTest.file("png"))
+                                .with(
+                                        r -> {
+                                            r.setMethod("PUT");
+                                            return r;
+                                        })))
+            mvc.perform(request.header("Authorization", "Bearer test"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void organizationRequestFilterBoundsJsonAndRejectsForgedMultipartClaims() throws Exception {
+        mvc.perform(
+                        post("/api/organizations/me/posts")
+                                .header("Authorization", "Bearer test")
+                                .contentType("application/json")
+                                .content("x".repeat(16385)))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.code").value("REQUEST_TOO_LARGE"));
+        for (String claim :
+                List.of(
+                        "organizationId",
+                        "organizationRole",
+                        "authorId",
+                        "authorType",
+                        "organization",
+                        "author"))
+            mvc.perform(
+                            multipart("/api/organizations/me/posts")
+                                    .file(ValidatedImageTest.file("png"))
+                                    .param(claim, "forged")
+                                    .header("Authorization", "Bearer test"))
+                    .andExpect(status().isBadRequest());
     }
 }

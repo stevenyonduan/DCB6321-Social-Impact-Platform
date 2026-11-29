@@ -90,7 +90,7 @@ Apply it once to the target database before the backend release that uses it, an
 the backend database role has the required table access. When a merge triggers deployment, apply
 the reviewed migration before merging. The tables are accessed through the backend.
 
-## Standalone volunteer posts and interactions
+## Personal and organization posts and interactions
 
 The [social posts contract](../backend/SOCIAL_POSTS.md) documents authenticated backend-only
 post creation (JSON text or multipart JPEG/PNG), feed and individual retrieval, author editing/deletion,
@@ -101,7 +101,14 @@ limit and optional server-only Storage setup. SQL pages return items/page/size/h
 stable ordering. V006 is additive and manually reviewed/applied; no live migration runs at startup.
 The linked guide contains every endpoint, full request/response examples, errors, frontend guidance,
 and cleanup limitations. Sharing is stable UUID retrieval for future authenticated frontend routes.
-Group posting remains deferred pending SCRUM-15; email-verification enforcement is deferred with
+Organization OWNER/ADMIN accounts can publish JSON or multipart posts through
+`POST /api/organizations/me/posts`. The backend derives organizationId and acting authorId from the
+verified account. Responses add authorType (MEMBER/ORGANIZATION) and organization (ID/name or null);
+for ORGANIZATION render the organization as visible author, retaining authorId/member author for attribution.
+Feed, detail and saved reads include both types; all organization post mutations require a current
+matching OWNER/ADMIN, including when another manager created the post. Comment deletion stays
+author-only. V008 adds the unified feed index without changing V006, foreign keys or RLS.
+Private/group membership feeds remain deferred pending SCRUM-15; email-verification enforcement is deferred with
 the approved confirmation-disabled signup flow. This does not claim full SCRUM-12 completion.
 
 ## Approved internal event registration contract

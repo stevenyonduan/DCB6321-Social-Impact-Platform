@@ -1,6 +1,6 @@
-# Standalone volunteer social posts — SCRUM-12 / SCRUM-14
+# Social posts — personal and organization authors
 
-This backend implements personal standalone posts, one optional image, likes, private saves and
+This backend implements personal and organization-authored posts, one optional image, likes, private saves and
 text-only comments. Every endpoint requires a valid Supabase Bearer access token and an existing
 application account. STANDARD, ORGANIZATION, global ADMIN, organization OWNER and organization
 ADMIN all retain personal volunteer capabilities. The service uses `OrganizationAuthorization.account`
@@ -8,8 +8,7 @@ and existing `ProfileService` verification, not client identities or decoded cla
 check is added: the approved signup flow disables confirmation. This is a temporary deviation from
 the Iteration Plan requirement and must be revisited when that authentication feature exists.
 
-**Deferred:** group-associated posting (part of SCRUM-12, blocked on SCRUM-15 membership), organization
-branding/posting (SCRUM-13), frontend share links/buttons, frontend screens, moderation, following,
+**Deferred:** private/group membership feeds (SCRUM-15), organization images, moderation, following,
 notifications, replies, comment editing, share counts and share-event storage. This does **not**
 complete every SCRUM-12 acceptance criterion. No organization membership table is added.
 
@@ -19,13 +18,15 @@ All responses, including errors, use `Cache-Control: no-store`. Send
 `Authorization: Bearer <development-access-token>`. UUIDs are stable. All times are UTC ISO-8601.
 Unknown/protected JSON or multipart fields are rejected, even when null. Never send authorId,
 userId, id, role, organizationId, createdAt, updatedAt, imageUrl, object paths or external image URLs.
-The backend generates IDs, derives authors from Auth and always assigns organization_id NULL.
-Organization-associated rows are excluded from reads and mutations in this release.
+The backend generates IDs and derives acting authors from Auth. `/api/posts` always creates a
+personal post; `/api/organizations/me/posts` derives organization_id from the verified account.
+Both types share the authenticated community feed; organization_id is visible authorship, not privacy.
 
 | Method | Endpoint | Request | Success |
 | --- | --- | --- | --- |
 | POST | `/api/posts` | JSON `{ "textContent": "Food bank today" }` | 201 post |
 | POST | `/api/posts` | multipart `image` and optional `textContent` | 201 post |
+| POST | `/api/organizations/me/posts` | JSON text or multipart image/text; current OWNER/ADMIN | 201 post |
 | GET | `/api/posts?page=0&size=20` | None | 200 post page |
 | GET | `/api/posts/{postId}` | None | 200 post |
 | PATCH | `/api/posts/{postId}` | JSON `{ "textContent": "Updated" }` | 200 post |
@@ -52,10 +53,13 @@ text; null clears it only if an image remains. A successful change advances upda
 precision; creation initializes createdAt and updatedAt to the same database NOW(). Empty/no-op
 PATCH does not advance updatedAt. Image replacement/addition/removal also advances updatedAt.
 Removing the sole content image is rejected; replace it directly or add text first.
-Only post authors can change/delete posts or images. Only comment authors can delete their comments,
-including when the post belongs to someone else. Comment ID must belong to the URL's post.
-Existing standalone resources return 403 for non-author mutations; missing/deleted/group-associated
-posts return 404. A mismatched/missing comment returns 404. There is no administrator override.
+Personal post authors alone can change/delete their posts or images. Organization post mutations
+require a current matching organization OWNER/ADMIN, regardless of the original creator. Former
+admins lose access even to posts they created. Another organization manager, ordinary membership,
+or a global ADMIN role grants no override. All four mutation routes use the same service check
+after locking the post; unauthorized mutations return 403. Only comment authors can delete their
+comments. Comment ID must belong to the URL's post. Missing/deleted posts or mismatched comments
+return 404. Likes, saves and comments work for both post types.
 
 Likes and saves use separate composite-key records and independent idempotent PUT/DELETE operations.
 Repeated PUT/DELETE returns 204 for an existing post. A missing post returns 404 even for DELETE.
@@ -70,7 +74,10 @@ arbitrary-user route. A post exposes only **the caller's** saved/liked state, no
 {
   "id": "8e6b9c58-2902-46ec-96b0-79433fd53848",
   "authorId": "b6034174-d377-4ad4-b96a-6777660143e6",
+  "author": { "id": "b6034174-d377-4ad4-b96a-6777660143e6", "firstName": "Jordan", "lastName": "Davis", "avatarUrl": null },
   "organizationId": null,
+  "authorType": "MEMBER",
+  "organization": null,
   "textContent": "Food bank today",
   "imageReference": null,
   "createdAt": "2026-11-17T00:00:00Z",
@@ -95,7 +102,10 @@ Feed and saved responses wrap post objects:
     {
       "id": "8e6b9c58-2902-46ec-96b0-79433fd53848",
       "authorId": "b6034174-d377-4ad4-b96a-6777660143e6",
+      "author": { "id": "b6034174-d377-4ad4-b96a-6777660143e6", "firstName": "Jordan", "lastName": "Davis", "avatarUrl": null },
       "organizationId": null,
+      "authorType": "MEMBER",
+      "organization": null,
       "textContent": "Food bank today",
       "imageReference": null,
       "createdAt": "2026-11-17T00:00:00Z",
@@ -134,14 +144,14 @@ there is no per-post repository loop or N+1. Offset pages can shift with concurr
 ### Errors
 
 ```json
-{"code":"FORBIDDEN","message":"Only the author may change this resource."}
+{"code":"FORBIDDEN","message":"You are not permitted to change this resource."}
 ```
 
 | HTTP | Code | Meaning |
 | --- | --- | --- |
 | 400 | INVALID_REQUEST | Invalid body/property/value/UUID/page/size or mismatched multipart shape |
 | 401 | UNAUTHORIZED | Missing, malformed, rejected or expired Bearer token; includes WWW-Authenticate: Bearer |
-| 403 | FORBIDDEN | Existing resource belongs to another author |
+| 403 | FORBIDDEN | Not personal author or current matching organization OWNER/ADMIN |
 | 404 | POST_NOT_FOUND / COMMENT_NOT_FOUND | Missing standalone resource or wrong post/comment pairing |
 | 405 | METHOD_NOT_ALLOWED | Unsupported method |
 | 413 | REQUEST_TOO_LARGE | JSON, text, file or multipart envelope exceeds its byte limit |
@@ -253,7 +263,8 @@ set the multipart boundary; never manually set multipart Content-Type when sendi
 Send only `image` and optional `textContent`. Use the current Supabase access token, handle existing
 refresh/expiry flows, and refresh the relevant feed/post/saved page after successful mutations.
 Like/save changes can be retried idempotently; creation/comments need care after a network timeout
-because they have no idempotency key. No frontend change is included.
+because they have no idempotency key. The organization-author extension includes composer, author
+display and permission-menu integration; see below.
 
 Sharing uses the returned stable post UUID. A future frontend may define `/posts/{postId}` and
 construct links on its actual origin, then call authenticated GET `/api/posts/{postId}`. Recipients
@@ -308,7 +319,7 @@ and mocked token/Storage adapters. Real local HTTP tests exercise Storage protoc
 multipart limits; no request is made to live Supabase. See the verification record below for actual
 results; commands listed here alone are not a claim that tests ran.
 
-## Exact change inventory
+## Original personal-post implementation inventory (historical)
 
 Created:
 
@@ -387,6 +398,139 @@ Final focused verification after the test-only cleanup also passed:
 `./mvnw spotless:apply -Ppostgres-it -Dtest='SocialServiceTest,SocialControllerTest,ValidatedImageTest,SupabasePostImageStorageTest' -Dit.test=SocialPersistenceIT verify`
 — 40 ordinary tests plus 12 actual PostgreSQL tests; zero failures/errors/skips, BUILD SUCCESS.
 
+## Organization authors — approved extension
+
+`POST /api/organizations/me/posts` accepts the same JSON `{ "textContent": "Join us!" }` or
+multipart `image` plus optional `textContent` as personal creation. Both return 201. Example development requests (placeholder token only):
+
+```sh
+curl -i -X POST http://127.0.0.1:8080/api/organizations/me/posts -H 'Authorization: Bearer DEVELOPMENT_ACCESS_TOKEN' -H 'Content-Type: application/json' --data '{"textContent":"Join us!"}'
+curl -i -X POST http://127.0.0.1:8080/api/organizations/me/posts -H 'Authorization: Bearer DEVELOPMENT_ACCESS_TOKEN' -F 'textContent=Join us!' -F 'image=@development-photo.png;type=image/png'
+```
+
+The existing Supabase verification and persisted application profile determine `author_id` (acting member) and
+`organization_id` (represented organization); neither is accepted in the request. Unknown properties,
+including authorId, author, authorType, organization, organizationId, organizationRole and role, return
+400 INVALID_REQUEST. The `/me` route cannot target another organization. No organization login exists.
+
+Every post response preserves all former fields, including `authorId` and the member `author` summary,
+and adds `authorType` and `organization`. A personal post has `authorType: "MEMBER"`,
+`organizationId: null`, `organization: null`; its visible identity is `author`. Organization example:
+
+```json
+{
+  "id": "8e6b9c58-2902-46ec-96b0-79433fd53848",
+  "authorId": "b6034174-d377-4ad4-b96a-6777660143e6",
+  "author": {
+    "id": "b6034174-d377-4ad4-b96a-6777660143e6",
+    "firstName": "Jordan", "lastName": "Davis", "avatarUrl": null
+  },
+  "authorType": "ORGANIZATION",
+  "organizationId": "da9101e5-9b14-4e63-8086-c72c97875fc7",
+  "organization": { "id": "da9101e5-9b14-4e63-8086-c72c97875fc7", "name": "Atlanta Outreach" },
+  "textContent": "Join us!", "imageReference": null,
+  "createdAt": "2026-11-29T15:00:00Z", "updatedAt": "2026-11-29T15:00:00Z",
+  "likeCount": 0, "commentCount": 0, "liked": false, "saved": false
+}
+```
+
+For ORGANIZATION, render `organization.name`; never render the acting member as the visible author.
+The retained `author` describes attribution for compatibility, not publishing authority. Organization
+summaries expose only persisted ID/name. The schema has no approved organization image field; use
+an organization initial. Comments always identify the actual member, with the unchanged author summary.
+No email, bio, roles, session details or sensitive organization fields are exposed.
+
+Feed/detail/saved projections join the organization alongside the existing member join in the same
+SQL statement, with no per-author lookups. Names reflect persisted updates. The feed remains ordered
+by created_at/id descending; saves remain ordered by save time/post ID descending. Slice pagination
+and caller-specific flags/counts are unchanged. All per-post mutations/interactions/comments retain
+the existing pessimistic post lock and upload commit/rollback compensation. Missing posts return
+404 POST_NOT_FOUND. The existing NO ACTION organization FK prevents dangling/deleted authors;
+database/transaction failures remain sanitized 503 SOCIAL_UNAVAILABLE. Permission failures from the
+shared authorization helper map to 403 FORBIDDEN; existing authentication and Storage errors apply.
+
+V006's nullable organization FK fits this contract. Historical documentation called it a future group
+association, but no group-post creation route, membership policy or private-post field exists in this
+implementation. This approved ticket assigns it organization-visible authorship in the unified feed;
+private/group posting remains deferred. Before any separately authorized deployment, review legacy
+non-null rows for externally inserted group data; such data must not be assumed public without review.
+
+[V008](db/migrations/V008__unified_social_feed_index.sql) adds an unfiltered created_at/id index because
+V006's partial index excludes organization posts. It changes no columns, constraints, grants or RLS,
+and leaves applied migrations and their indexes intact. Apply the reviewed forward-only migration
+manually through the established operator process, after V001–V007. No startup migration is added.
+The social integration fixture applies V008 after its social-table prerequisites; V007 is independent.
+
+The frontend composer defaults to personal publishing and offers current managers “My organization”.
+Cards render the visible identity, edit menus check matching current role, and personal My Activity
+excludes organization posts. Legacy personal responses remain readable. Backend authorization is
+always authoritative if frontend permissions become stale. Other members' private avatar Blob loading
+remains the separate member-profile frontend follow-up; organization images await an approved model.
+
+### Manual development verification
+
+Use only explicitly authorized development credentials/data, after reviewing the migration and Storage
+setup. Add `Authorization: Bearer <token>`; never put real credentials in documentation or commits.
+
+1. Organization A OWNER: POST `/api/organizations/me/posts` with JSON text. Verify 201, A's ID/name,
+   OWNER's authorId, and visibility in the mixed feed, detail and saved list. Repeat with multipart.
+2. Organization A ADMIN: edit that post through PATCH, PUT image and DELETE image. Create another
+   organization post; verify the OWNER can delete it. Attribution remains the original creator.
+3. Organization B OWNER: try each of the four mutation routes on A's post; expect 403. Attempt to
+   pass A's organizationId/forged author/role during creation; expect 400. Valid `/me` creation uses B.
+4. Regular volunteer: organization creation and all organization post mutations return 403. Personal
+   creation, likes, saves and comments still work. Only the comment author can delete their comment.
+5. Remove A ADMIN using the existing OWNER team workflow. As the former ADMIN, try all four mutation
+   routes on their earlier organization post; expect 403. Personal posts remain author-managed.
+6. Check names from multiple organizations, feed pagination/ties and caller-private save flags. Confirm
+   an organization manager cannot edit another member's personal post or delete their comment.
+
+The decision register linked as docs/development-decisions.md is absent in this checkout. Historical
+D02 (authorization), D06 (images) and D11 (membership) references remain historical; this ticket and
+approved plan resolve the bounded organization-post behavior without inventing missing decisions.
+
+### Change inventory for the organization-author extension
+
+| Files | Purpose |
+| --- | --- |
+| `Post.java`, `SocialService.java` | Persist the derived organization ID, share creation/upload logic, centralize post mutation authority |
+| `SocialController.java`, `SocialRequestFilter.java`, `SocialExceptionHandler.java`, `SocialFailure.java` | JSON/multipart organization route, matching request limits, safe permission/error handling |
+| `PostResponse.java`, `PostRepository.java` | Explicit visible author, joined organization summary, unified reads/locks without per-author queries |
+| [V008](db/migrations/V008__unified_social_feed_index.sql) | Unfiltered feed ordering index; no edits to applied migrations |
+| `SocialServiceTest.java`, `SocialControllerTest.java`, `SocialPersistenceIT.java` | Verified identities, forgery/role rejection, image cleanup, real database permissions, interactions, pagination, constant query counts |
+| `frontend/src/api/posts.ts`, `CommunityPost.tsx`, `PostComposer.tsx`, `PostOptions.tsx`, `MyActivity.tsx` | Response validation, visible identity, publishing choice, current-role menus and personal activity filtering |
+| `frontend/src/api/posts.test.ts`, `OrganizationPosts.test.tsx` | Response validation, multipart contract, visible organization, permission menus and composer requests |
+| This guide, [API](../docs/api.md), [data model](../docs/data-model.md) | Contracts, reviewed column semantics, migration rationale and manual checks |
+
+### Verification — November 29, 2026
+
+Actual commands/results on this feature branch, using local Temurin JDK 21.0.5 and disposable Docker
+PostgreSQL 17 containers with mocked Auth/Storage (no live Supabase access):
+
+| Command | Actual result |
+| --- | --- |
+| Backend `./mvnw spotless:apply -Dtest=SocialServiceTest,SocialControllerTest -Dit.test=SocialPersistenceIT -Ppostgres-it verify` | 46 ordinary + 18 PostgreSQL tests passed |
+| Backend `./mvnw verify` | 625 tests passed; formatting, compilation and packaging passed |
+| Backend `./mvnw -Ppostgres-it verify` | 625 ordinary + 94 PostgreSQL tests passed |
+| Frontend `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check` | Passed |
+| Frontend `VITE_API_BASE_URL=/api npm test -- --maxWorkers=1` | All 138 tests passed, including 13 new organization-post tests |
+| Frontend `npm run build` | Passed; Vite emitted its existing large-chunk advisory |
+| `git diff --check`, `git diff --cached --check` | Passed; new files reviewed separately for whitespace and credential patterns |
+
+All successful backend runs had zero failures, errors or skips. The first sandboxed focused run
+could not initialize Mockito's JVM attachment; rerunning with the required local execution permission
+passed. New frontend tests initially caught test-only URL/menu-role/type assumptions, corrected before
+verification. Full parallel frontend runs hit an existing profile-interest test's five-second timeout
+and a following failure in that file while backend verification was running. The full one-worker run
+passed with the existing timeouts unchanged; default parallel execution is not reported as passing.
+No environment files, credentials, build configuration or dependency versions were changed.
+
+Updated JSON documentation examples parse and local links resolve except the pre-existing absent
+`docs/development-decisions.md` references in API/data-model documentation. No commit, push, merge,
+deployment, production database access or live migration was performed. V008 remains an operator-applied
+migration for a separately authorized release. The manual four-account sequence above is documented,
+not claimed as executed against a live development environment.
+
 ## Member author summaries
 
 All post representations (creation, detail, feed, saved, text edits and image edits) add a shared
@@ -403,6 +547,8 @@ All post representations (creation, detail, feed, saved, text edits and image ed
     "avatarUrl": null
   },
   "organizationId": null,
+  "authorType": "MEMBER",
+  "organization": null,
   "textContent": "Volunteering today!",
   "imageReference": null,
   "createdAt": "2026-11-29T15:00:00Z",
@@ -437,7 +583,8 @@ id/name/avatar fields for the author DTO in the same SQL statement as posts/comm
 relationship is lazily loaded and no per-item user lookup runs. A feed or saved page uses one
 requester-account query and one paginated projection query; a comment page adds one post-existence
 projection query. Slice pagination still fetches at most size+1 rows without a count query.
-Ordering, like/save flags, counts, ownership checks and organization filtering retain their contracts.
+Ordering, like/save flags and counts retain their contracts. Organization posts now share the feed
+and use matching organization-manager authorization for mutations.
 Creation flushes then reads the joined projection, as post creation already did. Profile edits appear
 on subsequent reads; author details are not snapshots. Foreign keys prevent dangling authors.
 

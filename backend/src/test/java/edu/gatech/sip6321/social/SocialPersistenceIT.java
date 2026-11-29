@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import edu.gatech.sip6321.OrganizationManagementMigrations;
 import edu.gatech.sip6321.auth.SupabaseAuthClient;
+import edu.gatech.sip6321.organization.OrganizationFailure;
 import java.nio.file.*;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -131,6 +132,8 @@ class SocialPersistenceIT {
                     existing);
             var before = jdbc.queryForList("SELECT * FROM public.users");
             s.execute(Files.readString(Path.of("db/migrations/V006__create_social_posts.sql")));
+            s.execute(
+                    Files.readString(Path.of("db/migrations/V008__unified_social_feed_index.sql")));
             assertThat(jdbc.queryForList("SELECT * FROM public.users")).isEqualTo(before);
         }
     }
@@ -463,7 +466,7 @@ class SocialPersistenceIT {
     }
 
     @Test
-    void socialActionsPreserveAllAccountFieldsAndHideGroupRows() {
+    void socialActionsPreserveAccountFieldsAndOrganizationRowsAreNowVisible() {
         var before = jdbc.queryForList("SELECT * FROM public.users ORDER BY id");
         var p = create("Personal");
         social.interaction(h("first"), p.id(), "LIKE", true);
@@ -476,16 +479,13 @@ class SocialPersistenceIT {
                         "INSERT INTO public.organizations(name) VALUES ('Future') RETURNING id",
                         UUID.class);
         jdbc.update("UPDATE public.posts SET organization_id=? WHERE id=?", org, p.id());
-        assertThat(social.feed(h("first"), 0, 20, false).items()).isEmpty();
-        assertThat(social.feed(h("first"), 0, 20, true).items()).isEmpty();
-        assertThatThrownBy(() -> social.get(h("first"), p.id()))
-                .isInstanceOf(SocialFailure.class)
-                .extracting("status")
-                .isEqualTo(404);
+        assertThat(social.feed(h("first"), 0, 20, false).items()).hasSize(1);
+        assertThat(social.feed(h("first"), 0, 20, true).items()).hasSize(1);
+        assertThat(social.get(h("first"), p.id()).organization().name()).isEqualTo("Future");
         assertThatThrownBy(() -> social.delete(h("first"), p.id()))
-                .isInstanceOf(SocialFailure.class)
+                .isInstanceOf(OrganizationFailure.class)
                 .extracting("status")
-                .isEqualTo(404);
+                .isEqualTo(403);
     }
 
     @Test
@@ -650,5 +650,215 @@ class SocialPersistenceIT {
                         "post_comments_page_idx",
                         "post_interactions_counts_idx",
                         "post_interactions_personal_idx");
+    }
+
+    UUID organization(String name) {
+        return jdbc.queryForObject(
+                "INSERT INTO public.organizations(name) VALUES (?) RETURNING id", UUID.class, name);
+    }
+
+    void manager(UUID member, UUID organization, String role) {
+        jdbc.update(
+                "UPDATE public.users SET organization_id=?,organization_role=? WHERE id=?",
+                organization,
+                role,
+                member);
+    }
+
+    @Test
+    void ownerAndAdminCreateWithRealPersistedAuthorshipAndMultipart() throws Exception {
+        UUID org = organization("Atlanta Outreach");
+        manager(user, org, "OWNER");
+        manager(other, org, "ADMIN");
+        var ownerPost = social.createOrganization(h("first"), "Owner update", null);
+        assertThat(ownerPost.authorId()).isEqualTo(user);
+        assertThat(ownerPost.organizationId()).isEqualTo(org);
+        assertThat(ownerPost.authorType()).isEqualTo(PostResponse.AuthorType.ORGANIZATION);
+        assertThat(ownerPost.organization())
+                .isEqualTo(new PostResponse.OrganizationSummary(org, "Atlanta Outreach"));
+        assertThat(
+                        jdbc.queryForMap(
+                                "SELECT author_id,organization_id FROM public.posts WHERE id=?",
+                                ownerPost.id()))
+                .containsEntry("author_id", user)
+                .containsEntry("organization_id", org);
+        mvc.perform(
+                        multipart("/api/organizations/me/posts")
+                                .file(ValidatedImageTest.file("png"))
+                                .param("textContent", "Admin photo")
+                                .header("Authorization", "Bearer second"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.organization.id").value(org.toString()))
+                .andExpect(jsonPath("$.organization.name").value("Atlanta Outreach"))
+                .andExpect(jsonPath("$.authorId").value(other.toString()))
+                .andExpect(jsonPath("$.authorType").value("ORGANIZATION"));
+        assertThat(create("Personal still personal").authorType())
+                .isEqualTo(PostResponse.AuthorType.MEMBER);
+        assertThat(create("Personal").organizationId()).isNull();
+        // Authenticated readers may see the organization identity, never private profile fields.
+        mvc.perform(get(path(ownerPost.id())).header("Authorization", "Bearer second"))
+                .andExpect(jsonPath("$.organization.description").doesNotExist())
+                .andExpect(jsonPath("$.organization.website").doesNotExist())
+                .andExpect(jsonPath("$.organization.logoUrl").doesNotExist())
+                .andExpect(jsonPath("$.author.email").doesNotExist())
+                .andExpect(jsonPath("$.author.organizationRole").doesNotExist());
+    }
+
+    @Test
+    void creationCannotTargetAnotherOrganizationOrForgeIdentity() throws Exception {
+        UUID org = organization("A"), otherOrg = organization("B");
+        manager(user, org, "OWNER");
+        manager(other, otherOrg, "OWNER");
+        for (String claim : List.of("organizationId", "authorId", "organizationRole", "role")) {
+            mvc.perform(
+                            post("/api/organizations/me/posts")
+                                    .header("Authorization", "Bearer second")
+                                    .contentType("application/json")
+                                    .content(
+                                            "{\"textContent\":\"Forged\",\""
+                                                    + claim
+                                                    + "\":\""
+                                                    + org
+                                                    + "\"}"))
+                    .andExpect(status().isBadRequest());
+        }
+        var b = social.createOrganization(h("second"), "B only", null);
+        assertThat(b.organizationId()).isEqualTo(otherOrg);
+        assertThat(b.authorId()).isEqualTo(other);
+        UUID volunteer = account("volunteer");
+        assertThat(volunteer).isNotNull();
+        mvc.perform(
+                        post("/api/organizations/me/posts")
+                                .header("Authorization", "Bearer volunteer")
+                                .contentType("application/json")
+                                .content("{\"textContent\":\"Denied\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM public.posts", Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void sameOrganizationManagersCanMutateAllRoutesAndFormerCreatorCannot() throws Exception {
+        UUID org = organization("A");
+        manager(user, org, "ADMIN");
+        manager(other, org, "OWNER");
+        var p = social.createOrganization(h("first"), "Created by admin", null);
+        assertThat(social.patch(h("first"), p.id(), true, "Creator edits").textContent())
+                .isEqualTo("Creator edits");
+        assertThat(social.patch(h("second"), p.id(), true, "Owner edits").authorId())
+                .isEqualTo(user);
+        social.image(h("second"), p.id(), ValidatedImageTest.file("png"), false);
+        social.image(h("second"), p.id(), null, true);
+        // A different ADMIN may act, without becoming the attributed creator.
+        UUID another = account("another-admin");
+        manager(another, org, "ADMIN");
+        assertThat(social.patch(h("another-admin"), p.id(), true, "Another admin").authorId())
+                .isEqualTo(user);
+        manager(user, null, null);
+        assertAllPostMutationsForbidden("first", p.id());
+        social.delete(h("second"), p.id());
+        mvc.perform(get(path(p.id())).header("Authorization", "Bearer first"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("POST_NOT_FOUND"));
+    }
+
+    void assertAllPostMutationsForbidden(String token, UUID postId) throws Exception {
+        clearInvocations(storage);
+        for (var request :
+                List.of(
+                        patch(path(postId))
+                                .contentType("application/json")
+                                .content("{\"textContent\":\"Denied\"}"),
+                        delete(path(postId)),
+                        delete(path(postId) + "/image"),
+                        multipart(path(postId) + "/image")
+                                .file(ValidatedImageTest.file("png"))
+                                .with(
+                                        r -> {
+                                            r.setMethod("PUT");
+                                            return r;
+                                        })))
+            mvc.perform(request.header("Authorization", "Bearer " + token))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void unrelatedManagersVolunteersAndGlobalAdminsCannotMutateOrDeleteOthersComments()
+            throws Exception {
+        UUID org = organization("A"), otherOrg = organization("B");
+        manager(user, org, "OWNER");
+        var p = social.createOrganization(h("first"), "Organization A", null);
+        manager(other, otherOrg, "OWNER");
+        assertAllPostMutationsForbidden("second", p.id());
+        manager(other, null, null);
+        jdbc.update("UPDATE public.users SET role='ADMIN' WHERE id=?", other);
+        assertAllPostMutationsForbidden("second", p.id());
+        var comment = social.comment(h("second"), p.id(), "Volunteer comment");
+        assertThat(comment.authorId()).isEqualTo(other);
+        assertThatThrownBy(() -> social.deleteComment(h("first"), p.id(), comment.id()))
+                .isInstanceOf(SocialFailure.class)
+                .extracting("status")
+                .isEqualTo(403);
+        social.interaction(h("second"), p.id(), "LIKE", true);
+        social.interaction(h("second"), p.id(), "SAVE", true);
+        var read = social.get(h("second"), p.id());
+        assertThat(read.liked()).isTrue();
+        assertThat(read.saved()).isTrue();
+        assertThat(read.likeCount()).isEqualTo(1);
+        assertThat(read.commentCount()).isEqualTo(1);
+        social.deleteComment(h("second"), p.id(), comment.id());
+        assertThat(social.get(h("first"), p.id()).commentCount()).isZero();
+        var personal = social.create(h("second"), "Personal volunteer post", null);
+        assertAllPostMutationsForbidden("first", personal.id());
+    }
+
+    @Test
+    void mixedOrganizationsUseStableUnifiedPaginationSavedReadsAndConstantQueryCounts() {
+        UUID org = organization("A"), otherOrg = organization("B");
+        manager(user, org, "OWNER");
+        manager(other, otherOrg, "OWNER");
+        var personal = create("Personal");
+        var a = social.createOrganization(h("first"), "A", null);
+        var b = social.createOrganization(h("second"), "B", null);
+        for (var p : List.of(personal, a, b)) social.interaction(h("first"), p.id(), "SAVE", true);
+        jdbc.execute("UPDATE public.posts SET created_at='2026-01-01'");
+        jdbc.execute("UPDATE public.post_interactions SET created_at='2026-01-01'");
+        var expected =
+                jdbc.queryForList(
+                        "SELECT id FROM public.posts ORDER BY created_at DESC,id DESC", UUID.class);
+        for (boolean saved : List.of(false, true)) {
+            var actual = new ArrayList<UUID>();
+            for (int page = 0; page < 3; page++) {
+                var result = social.feed(h("first"), page, 1, saved);
+                actual.add(result.items().getFirst().id());
+                assertThat(result.hasNext()).isEqualTo(page < 2);
+            }
+            assertThat(actual).containsExactlyElementsOf(expected);
+        }
+        assertThat(social.get(h("first"), a.id()).organization().name()).isEqualTo("A");
+        assertThat(social.get(h("first"), b.id()).organization().name()).isEqualTo("B");
+        jdbc.update("UPDATE public.organizations SET name='Renamed' WHERE id=?", org);
+        assertThat(social.get(h("first"), a.id()).organization().name()).isEqualTo("Renamed");
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        for (boolean saved : List.of(false, true)) {
+            stats.clear();
+            social.feed(h("first"), 0, 1, saved);
+            long small = stats.getPrepareStatementCount();
+            stats.clear();
+            social.feed(h("first"), 0, 100, saved);
+            assertThat(stats.getPrepareStatementCount()).isEqualTo(small).isEqualTo(2);
+        }
+        // The reviewed FK prevents dangling organization authors, including privileged deletes.
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM public.organizations WHERE id=?", org))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT indexdef FROM pg_indexes WHERE indexname='posts_unified_feed_idx'",
+                                String.class))
+                .contains("created_at DESC, id DESC")
+                .doesNotContain("WHERE");
     }
 }

@@ -126,6 +126,14 @@ Community-feed text/image posts. Source: DDD p. 15.
 
 Both content fields may be populated; the design requires at least one, not exclusive-or. Blank-text semantics are proposed validation. Group-page authorization and edit timestamp behavior need confirmation.
 
+The approved organization-authored posts ticket reuses V006's nullable organization_id: null means
+personal visible author; non-null means that organization's visible identity in the authenticated
+unified feed. author_id remains the original verified acting member. Current matching OWNER/ADMIN
+permissions govern organization edits/deletion, independent of the acting creator. Private/group
+membership feeds remain deferred. No organization image column is approved. Additive manual
+[V008](../backend/db/migrations/V008__unified_social_feed_index.sql) supplies an unfiltered feed index;
+existing foreign keys, RLS and applied migrations remain intact. See [social posts](../backend/SOCIAL_POSTS.md).
+
 ## post_interactions
 
 Likes and saves. Source: DDD p. 15.
