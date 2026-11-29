@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Users } from 'lucide-react';
+import { memberName } from '../api/members';
+import { MemberNameLink } from './MemberNameLink';
 import { ApiError } from '../api/auth';
 import { loadEventAttendees, type EventAttendee } from '../api/registrations';
 
@@ -140,7 +142,9 @@ function AttendeesDialog({
           {rows.map((row) => (
             <li key={row.id}>
               <p>
-                {row.firstName} {row.lastName}
+                <MemberNameLink id={row.userId}>
+                  {memberName(row)}
+                </MemberNameLink>
               </p>
               <p className="dialog-note">
                 Registered{' '}

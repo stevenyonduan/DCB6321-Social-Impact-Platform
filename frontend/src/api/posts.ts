@@ -1,8 +1,10 @@
 import { ApiError, object, request } from './auth';
+import { isAuthorSummary, type AuthorSummary } from './members';
 
 export type Post = {
   id: string;
   authorId: string;
+  author?: AuthorSummary;
   textContent: string | null;
   imageReference: string | null;
   createdAt: string;
@@ -16,6 +18,7 @@ export type PostComment = {
   id: string;
   postId: string;
   authorId: string;
+  author?: AuthorSummary;
   content: string;
   createdAt: string;
 };
@@ -55,6 +58,8 @@ function isPost(value: unknown): value is Post {
     object(value) &&
     isId(value.id) &&
     isId(value.authorId) &&
+    (value.author === undefined ||
+      isAuthorSummary(value.author, value.authorId)) &&
     (value.textContent === null || typeof value.textContent === 'string') &&
     (value.imageReference === null ||
       typeof value.imageReference === 'string') &&
@@ -72,6 +77,8 @@ function isComment(value: unknown, postId: string): value is PostComment {
     isId(value.id) &&
     value.postId === postId &&
     isId(value.authorId) &&
+    (value.author === undefined ||
+      isAuthorSummary(value.author, value.authorId)) &&
     typeof value.content === 'string' &&
     isTimestamp(value.createdAt)
   );

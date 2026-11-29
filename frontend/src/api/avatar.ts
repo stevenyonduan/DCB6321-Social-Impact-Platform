@@ -15,9 +15,13 @@ export function isManagedAvatar(value?: string | null) {
   return !!value && managedReference.test(value);
 }
 
-export async function loadAvatar(accessToken: string, signal: AbortSignal) {
+export async function loadAvatar(
+  accessToken: string,
+  signal: AbortSignal,
+  memberId?: string,
+) {
   const response = await apiFetch(
-    avatarPath,
+    memberId ? `/users/${encodeURIComponent(memberId)}/avatar` : avatarPath,
     {
       headers: {
         Authorization: `Bearer ${accessToken}`,

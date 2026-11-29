@@ -8,6 +8,11 @@ import {
 } from 'react';
 import { Bookmark, ChevronRight, Pencil } from 'lucide-react';
 import { ApiError, updateProfile, type Profile } from '../api/auth';
+import { memberInitials, memberName } from '../api/members';
+import {
+  PersonalProfileLayout,
+  ProfileBio,
+} from '../components/PersonalProfileLayout';
 import { PageLink } from '../components/PageLink';
 import { ProfileAvatarEditor } from '../components/ProfileAvatarEditor';
 import {
@@ -67,11 +72,6 @@ export function ProfilePage({
     if (editing) firstNameInput.current?.focus();
   }, [editing]);
 
-  const names = [profile.firstName.trim(), profile.lastName.trim()];
-  const initials = names
-    .map((name) => Array.from(name)[0])
-    .join('')
-    .toUpperCase();
   function closeEditor() {
     interests.close();
     setDraft(undefined);
@@ -165,152 +165,143 @@ export function ProfilePage({
   }
 
   return (
-    <div className="profile-page">
-      <div className="home-welcome">
-        <div className="content-width profile-intro personal-profile-intro">
-          <div className="profile-identity">
-            <ProfileAvatarEditor
-              profile={profile}
-              accessToken={accessToken}
-              initials={initials}
-              onUnauthorized={onUnauthorized}
-              onUpdated={(updated) => onProfileUpdated(updated, 'avatar')}
-            />
-            <h1>{names.join(' ')}</h1>
-          </div>
-          {!draft && (
-            <button
-              className="button primary"
-              type="button"
-              ref={editButton}
-              onClick={() => {
-                setSaved(false);
-                setDraft({
-                  firstName: profile.firstName,
-                  lastName: profile.lastName,
-                  bio: profile.bio ?? '',
-                });
-              }}
-            >
-              <Pencil aria-hidden="true" /> Edit profile
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="content-width profile-details">
-        {saved && (
-          <p className="profile-wide" role="status">
-            Profile updated.
-          </p>
-        )}
-        {draft && (
-          <form
-            className="profile-card profile-wide profile-edit-form"
-            aria-labelledby="profile-edit"
-            onSubmit={(event) => void save(event)}
+    <PersonalProfileLayout
+      name={memberName(profile)}
+      avatar={
+        <ProfileAvatarEditor
+          profile={profile}
+          accessToken={accessToken}
+          initials={memberInitials(profile)}
+          onUnauthorized={onUnauthorized}
+          onUpdated={(updated) => onProfileUpdated(updated, 'avatar')}
+        />
+      }
+      actions={
+        !draft && (
+          <button
+            className="button primary"
+            type="button"
+            ref={editButton}
+            onClick={() => {
+              setSaved(false);
+              setDraft({
+                firstName: profile.firstName,
+                lastName: profile.lastName,
+                bio: profile.bio ?? '',
+              });
+            }}
           >
-            <h2 id="profile-edit">Edit your profile</h2>
-            <fieldset disabled={saving}>
-              <label>
-                First name
-                <input
-                  ref={firstNameInput}
-                  required
-                  value={draft.firstName}
-                  onChange={(event) =>
-                    setDraft({ ...draft, firstName: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Last name
-                <input
-                  required
-                  value={draft.lastName}
-                  onChange={(event) =>
-                    setDraft({ ...draft, lastName: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Bio
-                <textarea
-                  rows={4}
-                  value={draft.bio}
-                  onChange={(event) =>
-                    setDraft({ ...draft, bio: event.target.value })
-                  }
-                />
-              </label>
-              <InterestPicker interests={interests} />
-              {saveError && (
-                <p className="form-error" role="alert">
-                  {saveError}
-                </p>
-              )}
-              <div className="profile-form-actions">
-                <button className="button primary" type="submit">
-                  {saving ? 'Saving…' : 'Save changes'}
-                </button>
-                <button className="button" type="button" onClick={closeEditor}>
-                  Cancel
-                </button>
-              </div>
-            </fieldset>
-          </form>
-        )}
-        <div className="profile-community">
-          <section className="profile-card" aria-labelledby="profile-bio">
-            <h2 id="profile-bio">Bio</h2>
-            {profile.bio?.trim() ? (
-              <p className="profile-bio">{profile.bio}</p>
-            ) : (
-              <p className="profile-empty">No bio yet.</p>
-            )}
-            <ProfileInterestTags interests={interests} editing={editing} />
-          </section>
-          <PageLink
-            className="profile-card saved-posts-link"
-            page="profile/saved-posts"
-          >
-            <Bookmark aria-hidden="true" /> Saved posts{' '}
-            <ChevronRight aria-hidden="true" />
-          </PageLink>
-          <Suspense
-            fallback={
-              <p className="profile-empty" role="status">
-                Loading activity…
-              </p>
-            }
-          >
-            <MyActivity account={{ profile, accessToken, onUnauthorized }} />
-          </Suspense>
-        </div>
-        <section
-          className="profile-card profile-account-details"
-          aria-labelledby="profile-account"
+            <Pencil aria-hidden="true" /> Edit profile
+          </button>
+        )
+      }
+    >
+      {saved && (
+        <p className="profile-wide" role="status">
+          Profile updated.
+        </p>
+      )}
+      {draft && (
+        <form
+          className="profile-card profile-wide profile-edit-form"
+          aria-labelledby="profile-edit"
+          onSubmit={(event) => void save(event)}
         >
-          <h2 id="profile-account">Account details</h2>
-          <dl>
-            <dt>Email</dt>
-            <dd>{profile.email}</dd>
-            <dt>Member since</dt>
-            <dd>
-              <time dateTime={profile.createdAt}>
-                {memberSince.format(new Date(profile.createdAt))}
-              </time>
-            </dd>
-            <ProfileOrganization
-              key={profile.organizationId}
-              profile={profile}
-              accessToken={accessToken}
-              onUnauthorized={onUnauthorized}
-              onRefresh={onRefresh}
-              onCreated={onOrganizationCreated}
-            />
-          </dl>
-        </section>
+          <h2 id="profile-edit">Edit your profile</h2>
+          <fieldset disabled={saving}>
+            <label>
+              First name
+              <input
+                ref={firstNameInput}
+                required
+                value={draft.firstName}
+                onChange={(event) =>
+                  setDraft({ ...draft, firstName: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Last name
+              <input
+                required
+                value={draft.lastName}
+                onChange={(event) =>
+                  setDraft({ ...draft, lastName: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Bio
+              <textarea
+                rows={4}
+                value={draft.bio}
+                onChange={(event) =>
+                  setDraft({ ...draft, bio: event.target.value })
+                }
+              />
+            </label>
+            <InterestPicker interests={interests} />
+            {saveError && (
+              <p className="form-error" role="alert">
+                {saveError}
+              </p>
+            )}
+            <div className="profile-form-actions">
+              <button className="button primary" type="submit">
+                {saving ? 'Saving…' : 'Save changes'}
+              </button>
+              <button className="button" type="button" onClick={closeEditor}>
+                Cancel
+              </button>
+            </div>
+          </fieldset>
+        </form>
+      )}
+      <div className="profile-community">
+        <ProfileBio bio={profile.bio}>
+          <ProfileInterestTags interests={interests} editing={editing} />
+        </ProfileBio>
+        <PageLink
+          className="profile-card saved-posts-link"
+          page="profile/saved-posts"
+        >
+          <Bookmark aria-hidden="true" /> Saved posts{' '}
+          <ChevronRight aria-hidden="true" />
+        </PageLink>
+        <Suspense
+          fallback={
+            <p className="profile-empty" role="status">
+              Loading activity…
+            </p>
+          }
+        >
+          <MyActivity account={{ profile, accessToken, onUnauthorized }} />
+        </Suspense>
       </div>
-    </div>
+      <section
+        className="profile-card profile-account-details"
+        aria-labelledby="profile-account"
+      >
+        <h2 id="profile-account">Account details</h2>
+        <dl>
+          <dt>Email</dt>
+          <dd>{profile.email}</dd>
+          <dt>Member since</dt>
+          <dd>
+            <time dateTime={profile.createdAt}>
+              {memberSince.format(new Date(profile.createdAt))}
+            </time>
+          </dd>
+          <ProfileOrganization
+            key={profile.organizationId}
+            profile={profile}
+            accessToken={accessToken}
+            onUnauthorized={onUnauthorized}
+            onRefresh={onRefresh}
+            onCreated={onOrganizationCreated}
+          />
+        </dl>
+      </section>
+    </PersonalProfileLayout>
   );
 }

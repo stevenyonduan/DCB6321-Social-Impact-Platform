@@ -8,6 +8,9 @@ import {
 } from 'react';
 import { Bookmark, Heart, MessageCircle, UserRound } from 'lucide-react';
 import { ApiError, type Profile } from '../api/auth';
+import { memberInitials, memberName, type AuthorSummary } from '../api/members';
+import { MemberAvatar } from './MemberAvatar';
+import { MemberNameLink } from './MemberNameLink';
 import {
   createComment,
   deleteComment,
@@ -43,26 +46,48 @@ function age(timestamp: string, now: number) {
     : relativeTime.format(-Math.floor(hours / 24), 'day');
 }
 
-function authorName(profile: Profile, authorId: string) {
-  return authorId === profile.id
-    ? `${profile.firstName} ${profile.lastName}`
-    : 'Community member';
+function CommunityAuthorName({
+  profile,
+  authorId,
+  author,
+}: {
+  profile: Profile;
+  authorId: string;
+  author?: AuthorSummary;
+}) {
+  const own = authorId === profile.id;
+  const identity = own ? profile : author;
+  return (
+    <MemberNameLink id={authorId} own={own}>
+      {(identity && memberName(identity)) || 'Community member'}
+    </MemberNameLink>
+  );
 }
 
 export function CommunityAvatar({
   profile,
   authorId,
+  author,
+  accessToken,
 }: {
   profile: Profile;
   authorId: string;
+  author?: AuthorSummary;
+  accessToken?: string;
 }) {
   const ownAvatar = useContext(OwnAvatarContext);
   const own = authorId === profile.id;
   const legacyAvatar = profile.avatarUrl;
-  const initials = [profile.firstName, profile.lastName]
-    .map((name) => Array.from(name.trim())[0])
-    .join('')
-    .toUpperCase();
+  if (!own && author && accessToken) {
+    return (
+      <MemberAvatar
+        as="span"
+        member={author}
+        accessToken={accessToken}
+        className="person-avatar community-avatar"
+      />
+    );
+  }
   return (
     <ProfileAvatar
       as="span"
@@ -73,7 +98,9 @@ export function CommunityAvatar({
           ? legacyAvatar
           : undefined
       }
-      fallback={own ? initials : <UserRound aria-hidden="true" />}
+      fallback={
+        own ? memberInitials(profile) : <UserRound aria-hidden="true" />
+      }
     />
   );
 }
@@ -148,9 +175,20 @@ export function CommunityPost({
     <article className="post-card" aria-labelledby={titleId}>
       <div className="post-card-header">
         <div className="post-author">
-          <CommunityAvatar profile={profile} authorId={post.authorId} />
+          <CommunityAvatar
+            profile={profile}
+            authorId={post.authorId}
+            author={post.author}
+            accessToken={accessToken}
+          />
           <div>
-            <h3 id={titleId}>{authorName(profile, post.authorId)}</h3>
+            <h3 id={titleId}>
+              <CommunityAuthorName
+                profile={profile}
+                authorId={post.authorId}
+                author={post.author}
+              />
+            </h3>
             <p>
               Volunteer ·{' '}
               <time dateTime={post.createdAt}>{age(post.createdAt, now)}</time>
@@ -390,9 +428,20 @@ function PostComments({
         <ul className="post-comment-list">
           {thread.map((comment) => (
             <li key={comment.id}>
-              <CommunityAvatar profile={profile} authorId={comment.authorId} />
+              <CommunityAvatar
+                profile={profile}
+                authorId={comment.authorId}
+                author={comment.author}
+                accessToken={accessToken}
+              />
               <div className="post-comment-content">
-                <strong>{authorName(profile, comment.authorId)}</strong>
+                <strong>
+                  <CommunityAuthorName
+                    profile={profile}
+                    authorId={comment.authorId}
+                    author={comment.author}
+                  />
+                </strong>
                 {' · '}
                 <time dateTime={comment.createdAt}>
                   {age(comment.createdAt, now)}
