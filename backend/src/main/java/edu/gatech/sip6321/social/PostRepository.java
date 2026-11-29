@@ -13,23 +13,24 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
         (select count(i) from PostInteraction i where i.postId=p.id and i.interactionType='LIKE'),
         (select count(c) from PostComment c where c.postId=p.id),
         (select count(i) from PostInteraction i where i.postId=p.id and i.userId=:user and i.interactionType='LIKE') > 0,
-        (select count(i) from PostInteraction i where i.postId=p.id and i.userId=:user and i.interactionType='SAVE') > 0, a.firstName,a.lastName,a.avatarUrl)
+        (select count(i) from PostInteraction i where i.postId=p.id and i.userId=:user and i.interactionType='SAVE') > 0, a.firstName,a.lastName,a.avatarUrl,o.name)
         from Post p join User a on a.id=p.authorId
+        left join Organization o on o.id=p.organizationId
         """;
 
-    @Query(VIEW + " where p.organizationId is null order by p.createdAt desc,p.id desc")
+    @Query(VIEW + " order by p.createdAt desc,p.id desc")
     Slice<PostResponse> feed(UUID user, Pageable pageable);
 
-    @Query(VIEW + " where p.organizationId is null and p.id=:id")
+    @Query(VIEW + " where p.id=:id")
     Optional<PostResponse> view(UUID user, UUID id);
 
     @Query(
             VIEW
-                    + " join PostInteraction s on s.postId=p.id and s.userId=:user and s.interactionType='SAVE' where p.organizationId is null order by s.createdAt desc,p.id desc")
+                    + " join PostInteraction s on s.postId=p.id and s.userId=:user and s.interactionType='SAVE' order by s.createdAt desc,p.id desc")
     Slice<PostResponse> saved(UUID user, Pageable pageable);
 
     // Serialize all per-post writes with deletion; child inserts cannot race the existence check.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Post p where p.id=:id and p.organizationId is null")
+    @Query("select p from Post p where p.id=:id")
     Optional<Post> lock(UUID id);
 }

@@ -52,9 +52,10 @@ public class SocialService {
         return posts.lock(id).orElseThrow(SocialFailure::missing);
     }
 
-    private Post owned(UUID id, UUID user) {
+    private Post owned(List<String> headers, UUID id, UUID user) {
         var p = lock(id);
-        p.own(user);
+        if (p.organizationId() == null) p.own(user);
+        else auth.manager(headers, p.organizationId());
         return p;
     }
 
@@ -76,17 +77,27 @@ public class SocialService {
     @Transactional
     public PostResponse create(List<String> headers, String text, MultipartFile file) {
         var user = account(headers);
+        return create(user, null, text, file);
+    }
+
+    @Transactional
+    public PostResponse createOrganization(List<String> headers, String text, MultipartFile file) {
+        var manager = auth.manager(headers);
+        return create(manager.id(), manager.organizationId(), text, file);
+    }
+
+    private PostResponse create(UUID user, UUID organization, String text, MultipartFile file) {
         SocialText.validate(text);
         if (file == null && !SocialText.meaningful(text)) throw SocialFailure.invalid();
         String image = file == null ? null : upload(file);
-        var p = posts.saveAndFlush(Post.create(user, text, image));
+        var p = posts.saveAndFlush(Post.create(user, organization, text, image));
         return view(user, p.id());
     }
 
     @Transactional
     public PostResponse patch(List<String> headers, UUID id, boolean supplied, String text) {
         var user = account(headers);
-        var p = owned(id, user);
+        var p = owned(headers, id, user);
         if (supplied) p.text(text, clock.instant());
         posts.flush();
         return view(user, id);
@@ -95,7 +106,7 @@ public class SocialService {
     @Transactional
     public void delete(List<String> headers, UUID id) {
         var user = account(headers);
-        var p = owned(id, user);
+        var p = owned(headers, id, user);
         cleanupAfterCommit(p.image());
         posts.delete(p);
         posts.flush();
@@ -104,7 +115,7 @@ public class SocialService {
     @Transactional
     public PostResponse image(List<String> headers, UUID id, MultipartFile file, boolean remove) {
         var user = account(headers);
-        var p = owned(id, user);
+        var p = owned(headers, id, user);
         String old = p.image();
         p.image(remove ? null : upload(file), clock.instant());
         cleanupAfterCommit(old);

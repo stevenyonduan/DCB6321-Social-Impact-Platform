@@ -19,7 +19,12 @@ export function PostOptions({
   const [copyState, setCopyState] = useState<'copied' | 'manual'>();
   const trigger = useRef<HTMLButtonElement>(null);
   const manualLink = useRef<HTMLInputElement>(null);
-  const ownPost = post.authorId === account.profile.id;
+  const ownPost =
+    post.authorType === 'ORGANIZATION'
+      ? post.organizationId === account.profile.organizationId &&
+        (account.profile.organizationRole === 'OWNER' ||
+          account.profile.organizationRole === 'ADMIN')
+      : post.authorId === account.profile.id;
   const link = new URL(
     `/posts/${encodeURIComponent(post.id)}`,
     window.location.origin,

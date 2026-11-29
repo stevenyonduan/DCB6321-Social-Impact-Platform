@@ -6,9 +6,13 @@ import static org.mockito.Mockito.*;
 import edu.gatech.sip6321.account.*;
 import edu.gatech.sip6321.auth.ProfileResponse;
 import edu.gatech.sip6321.organization.OrganizationAuthorization;
+import edu.gatech.sip6321.organization.OrganizationFailure;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.*;
 
@@ -38,7 +42,9 @@ class SocialServiceTest {
                     0,
                     0,
                     false,
-                    false);
+                    false,
+                    PostResponse.AuthorType.MEMBER,
+                    null);
 
     @BeforeEach
     void setup() {
@@ -151,5 +157,89 @@ class SocialServiceTest {
             verify(interactions).add(USER, ID, type);
             verify(interactions).remove(USER, ID, type);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(OrganizationRole.class)
+    void organizationCreationRetainsVerifiedActorAndOrganization(OrganizationRole role) {
+        UUID org = UUID.randomUUID();
+        when(auth.manager(HEADERS))
+                .thenReturn(
+                        new ProfileResponse(
+                                USER,
+                                "private@example.test",
+                                UserRole.STANDARD,
+                                "First",
+                                "Last",
+                                null,
+                                null,
+                                org,
+                                role,
+                                NOW));
+        service.createOrganization(HEADERS, "Organization update", null);
+        var captured = ArgumentCaptor.forClass(Post.class);
+        verify(posts).saveAndFlush(captured.capture());
+        assertThat(captured.getValue().organizationId()).isEqualTo(org);
+        captured.getValue().own(USER);
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void rejectedOrganizationCreationNeverUploadsOrWrites() throws Exception {
+        when(auth.manager(HEADERS)).thenThrow(OrganizationFailure.forbidden());
+        assertThatThrownBy(
+                        () ->
+                                service.createOrganization(
+                                        HEADERS, "Hi", ValidatedImageTest.file("png")))
+                .isInstanceOf(OrganizationFailure.class);
+        verify(posts, never()).saveAndFlush(any());
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void organizationMutationsCheckMatchingCurrentManagerBeforeChangingAnything() throws Exception {
+        UUID org = UUID.randomUUID();
+        when(p.organizationId()).thenReturn(org);
+        when(auth.manager(HEADERS, org)).thenThrow(OrganizationFailure.forbidden());
+        assertThatThrownBy(() -> service.patch(HEADERS, ID, true, "Denied"))
+                .isInstanceOf(OrganizationFailure.class);
+        assertThatThrownBy(() -> service.delete(HEADERS, ID))
+                .isInstanceOf(OrganizationFailure.class);
+        assertThatThrownBy(() -> service.image(HEADERS, ID, ValidatedImageTest.file("png"), false))
+                .isInstanceOf(OrganizationFailure.class);
+        assertThatThrownBy(() -> service.image(HEADERS, ID, null, true))
+                .isInstanceOf(OrganizationFailure.class);
+        verify(p, never()).own(any());
+        verify(p, never()).text(any(), any());
+        verify(p, never()).image(any(), any());
+        verify(posts, never()).delete(any());
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void organizationUploadUsesTheSameRollbackCleanup() throws Exception {
+        UUID org = UUID.randomUUID();
+        when(auth.manager(HEADERS))
+                .thenReturn(
+                        new ProfileResponse(
+                                USER,
+                                "private@example.test",
+                                UserRole.STANDARD,
+                                "First",
+                                "Last",
+                                null,
+                                null,
+                                org,
+                                OrganizationRole.ADMIN,
+                                NOW));
+        when(storage.upload(any())).thenReturn("bucket/posts/org.png");
+        when(posts.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("private"));
+        assertThatThrownBy(
+                        () ->
+                                service.createOrganization(
+                                        HEADERS, null, ValidatedImageTest.file("png")))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);
+        verify(storage).delete("bucket/posts/org.png");
     }
 }

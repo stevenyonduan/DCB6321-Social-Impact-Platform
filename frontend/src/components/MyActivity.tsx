@@ -45,7 +45,11 @@ export function MyActivity({ account }: { account: CommunityAccount }) {
         signal.throwIfAborted();
         position.page = result.hasNext && page < lastFeedPage ? page + 1 : null;
         for (const post of result.items) {
-          if (post.authorId !== authorId || position.seen.has(post.id))
+          if (
+            post.authorType === 'ORGANIZATION' ||
+            post.authorId !== authorId ||
+            position.seen.has(post.id)
+          )
             continue;
           position.seen.add(post.id);
           position.waiting.push(post);

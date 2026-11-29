@@ -16,7 +16,16 @@ public record PostResponse(
         long likeCount,
         long commentCount,
         boolean liked,
-        boolean saved) {
+        boolean saved,
+        AuthorType authorType,
+        OrganizationSummary organization) {
+    public enum AuthorType {
+        MEMBER,
+        ORGANIZATION
+    }
+
+    public record OrganizationSummary(UUID id, String name) {}
+
     /** Scalar JPQL projection keeps author data in the same paginated SQL query. */
     public PostResponse(
             UUID id,
@@ -32,7 +41,8 @@ public record PostResponse(
             boolean saved,
             String firstName,
             String lastName,
-            String avatarUrl) {
+            String avatarUrl,
+            String organizationName) {
         this(
                 id,
                 authorId,
@@ -45,6 +55,10 @@ public record PostResponse(
                 likeCount,
                 commentCount,
                 liked,
-                saved);
+                saved,
+                organizationId == null ? AuthorType.MEMBER : AuthorType.ORGANIZATION,
+                organizationId == null
+                        ? null
+                        : new OrganizationSummary(organizationId, organizationName));
     }
 }

@@ -31,7 +31,8 @@ public class SocialFailure extends RuntimeException {
     }
 
     static SocialFailure forbidden() {
-        return new SocialFailure(403, "FORBIDDEN", "Only the author may change this resource.");
+        return new SocialFailure(
+                403, "FORBIDDEN", "You are not permitted to change this resource.");
     }
 
     static SocialFailure large() {
