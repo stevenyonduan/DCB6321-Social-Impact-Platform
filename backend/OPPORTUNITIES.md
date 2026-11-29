@@ -1,5 +1,133 @@
 # Opportunity publishing API
 
+## Global upcoming discovery
+
+`GET /api/opportunities` returns upcoming events across all organizations. It requires exactly
+one valid Supabase Bearer token and a provisioned application account, including volunteers with
+no organization association or membership. It uses the existing account verification on every
+request; no client role or organization permission is accepted. Success is `200` JSON and all
+responses use `Cache-Control: no-store`. Existing organization listing, publishing, image and
+registration contracts are preserved.
+
+| Query parameter | Contract |
+| --- | --- |
+| `page` | Zero-based integer, default 0, range 0–10000 |
+| `size` | Integer, default 20, range 1–100 |
+| `startDate` | Optional inclusive event-start calendar date in UTC, strict `YYYY-MM-DD`, years 0001–9999 |
+| `endDate` | Optional inclusive event-start calendar date in UTC, same format |
+| `interestIds` | Optional comma-separated canonical UUIDs from `GET /api/interests`; case-insensitive; duplicates collapse |
+
+Omit dates for all upcoming events; either bound may be used alone. Dates filter **event start**,
+using `>= startDate at 00:00 UTC` and `< the day after endDate at 00:00 UTC`. Late events on the
+final day are included. Independently, starts must be strictly greater than one backend Clock
+cutoff captured and floored to microseconds for the entire SQL Slice. Past/equal starts are
+excluded even if they fall inside the requested dates. A wholly past date range returns an empty
+page. Reversed ranges, impossible/malformed/blank dates, invalid UUIDs, blank interest lists and
+pagination outside the ranges above return `400 INVALID_REQUEST`. Omit `interestIds` for no filter.
+
+Interest matching uses the **organizing organization's** `organization_interests` relationships,
+never the requester's personal selections. Multiple IDs use OR/ANY matching, ANDed with the date
+and upcoming conditions. Unknown IDs return `400 UNKNOWN_INTEREST`, matching the catalog API:
+`{"code":"UNKNOWN_INTEREST","message":"Choose interests from the current catalog."}`.
+Organizations without interests are included when no interest filter is supplied.
+
+```http
+GET /api/opportunities?startDate=2027-01-01&endDate=2027-01-31&interestIds=28c47059-08bf-421b-843e-4ce33c79b665,96c3fda8-27c1-4da5-8a8b-c82e5e42b123&page=0&size=20
+Authorization: Bearer <ACCESS_TOKEN>
+Accept: application/json
+```
+
+Illustrative response (choose dates after the actual server clock for manual requests):
+
+```json
+{
+  "items": [
+    {
+      "id": "3a5b0fd2-7d4a-4bd9-8d71-dca84dd08792",
+      "organizationId": "a975e6c1-38b9-438a-a798-12741f117870",
+      "organizationName": "Atlanta Community Outreach",
+      "title": "Community Park Cleanup",
+      "description": "Help clean up the park with our volunteer team.",
+      "imageUrl": null,
+      "eventStart": "2027-01-16T14:00:00Z",
+      "eventEnd": "2027-01-16T17:00:00Z",
+      "location": "Piedmont Park, Atlanta, GA",
+      "registrationType": "INTERNAL",
+      "registrationUrl": null
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": false
+}
+```
+
+The dedicated discovery DTO exposes exactly those eleven card fields. `description` is the full
+stored description, `imageUrl` is a nullable existing URL or private image reference, and timestamps
+are UTC instants. INTERNAL has null `registrationUrl`; EXTERNAL supplies its validated HTTP(S) URL.
+Creator UUID, creation timestamp, private account and management data are omitted. Organization
+names come from the existing `organizations.name` column in the same query.
+
+The parameterized JDBC query applies all predicates in SQL **before** `ORDER BY`, `LIMIT size + 1`
+and `OFFSET page * size`. A correlated `EXISTS` interest predicate prevents duplicates even for
+organizers matching several tags. The extra row determines `Slice.hasNext` without a total-event
+count query; it is removed from the response. The optional catalog validation is one fixed query,
+not a query per event. Organization names require no additional lookups. Ordering is always
+`event_start ASC, id ASC`, using PostgreSQL UUID ordering for ties. Changed data or advancing time
+between requests can shift offset pages; there is no cross-request snapshot or cursor guarantee.
+
+Errors use the existing `{code,message}` envelope and sanitized messages. Missing/invalid/expired
+tokens return `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer`; an unprovisioned account returns
+`503 ACCOUNT_PROVISIONING_REQUIRED`. Other Auth/account outages retain their existing codes.
+Listing/catalog database or transaction failures return `503 OPPORTUNITY_UNAVAILABLE`.
+Unsupported methods return `405 METHOD_NOT_ALLOWED`.
+
+### Global listing index and application
+
+[V009__global_opportunities_index.sql](db/migrations/V009__global_opportunities_index.sql) adds
+only `events_start_id_idx (event_start ASC, id ASC)`: the existing organization-leading index
+cannot supply global ordering efficiently. Existing V007 organization-interest PK/reverse indexes
+already cover matching; no new relationship, column, constraint, dependency or RLS policy is needed.
+Review migration history and this additive index before applying. After V001–V008, an authorized
+operator applies the complete V009 script once to the intended database before release, using the
+project's manual migration process. Standard `CREATE INDEX` can block event writes while building;
+schedule the operation for the target's size and activity. Do not rerun/edit applied migrations.
+No startup schema initialization or live database operation is part of this implementation.
+Existing backend SELECT access to events, organizations, interests and organization_interests is
+required; browser grants and RLS remain unchanged.
+
+### Frontend integration and manual verification
+
+The existing frontend organization loader validates `creatorId`, `createdAt` and a single
+organization ID. Keep that loader for organization pages; add a dedicated discovery type/validator
+and loader for this eleven-field response when wiring the global homepage. Render organizationName
+directly, pass selected UTC dates and catalog IDs, reset page to zero when filters change, and
+use hasNext to continue. Reuse authenticated event-image retrieval for managed references and the
+existing registration workflow with event ID/type/URL. Never send tokens to external registration
+destinations. Frontend wiring is separate work; no frontend source is changed here.
+
+In an explicitly authorized development environment with reviewed migrations applied:
+
+1. Use two different organization OWNER/ADMIN accounts to publish future events A and B with
+   different starts inside the same UTC date range. Assign A's organizer two catalog interests and
+   B's organizer one overlapping interest using the existing organization-interests API.
+2. Sign in as a provisioned volunteer without organization membership. Call `GET /api/opportunities`
+   and confirm A and B and their organizer names appear in start/UUID order. Call each organization's
+   listing and confirm it contains only that organization's events.
+3. Request both dates and both interest IDs with `size=1`. Confirm the first page has one match and
+   hasNext true, the second has the other with hasNext false, and no event repeats. Add an earlier
+   nonmatching organizer event and confirm it does not consume a filtered page slot.
+4. Check each date alone, the final UTC day's late start, a past-only range and a nonmatching
+   interest. Confirm empty pages have hasNext false. In isolated test fixtures, starts at/before
+   the fixed server cutoff must be excluded and the next stored microsecond included.
+5. Try reversed/impossible dates, malformed/unknown IDs and invalid page sizes for safe 400s;
+   omit/reject the token for 401, and confirm no-store on both success and failure.
+
+Automated coverage is in `OpportunityDiscoveryServiceTest`, `OpportunityDiscoveryControllerTest`
+and `OpportunityDiscoveryPersistenceIT`; the latter applies V001–V009 to an isolated PostgreSQL
+container and verifies actual SQL filtering, UUID ordering, pagination, query counts and RLS.
+Run `./mvnw verify`, then `./mvnw -Ppostgres-it verify` with Docker available.
+
 ## Opportunity photo uploads
 
 Owners and admins can publish with an optional JPEG or PNG photo. The existing JSON POST to

@@ -1,5 +1,32 @@
 # API and interfaces — Detailed Design Document requirements
 
+## Global upcoming opportunities
+
+`GET /api/opportunities` requires a verified Supabase Bearer token and a provisioned application
+account; volunteers need no organization association or membership. It returns `200` with
+`{items,page,size,hasNext}` and `Cache-Control: no-store`. Each item contains `id`, `organizationId`,
+`organizationName`, `title`, full `description`, nullable `imageUrl`, `eventStart`, `eventEnd`,
+`location`, `registrationType` and nullable `registrationUrl`. Creator and management fields are
+omitted. Organization-scoped listing, publication and registration APIs retain their contracts.
+
+Optional `startDate`/`endDate` are inclusive UTC event-start dates (`YYYY-MM-DD`, years 0001–9999).
+Either bound works alone; starts must always be strictly after the injected server Clock cutoff.
+Optional comma-separated `interestIds` uses ANY of the organizing organization's catalog interests,
+ANDed with the dates. Omit the parameter for no interest restriction. Duplicate IDs collapse;
+malformed/blank dates or UUID lists, reversed dates and invalid pagination return `400 INVALID_REQUEST`;
+unknown catalog IDs return `400 UNKNOWN_INTEREST`. Missing/invalid tokens return 401; provisioning,
+Auth and database failures follow the existing sanitized error envelope.
+
+`page` defaults to 0 (0–10000), `size` to 20 (1–100). SQL applies all filters before pagination,
+orders by `event_start ASC, id ASC`, joins organizer names without N+1 lookups, and uses `EXISTS`
+for deduplicated interest matches. A Slice fetches at most size+1 rows with no total count.
+Changing data/time can shift pages between requests.
+
+Example: `GET /api/opportunities?startDate=2027-01-01&endDate=2027-01-31&interestIds=28c47059-08bf-421b-843e-4ce33c79b665&page=0&size=20`.
+See [full response examples, validation, frontend guidance and manual verification](../backend/OPPORTUNITIES.md#global-upcoming-discovery).
+Additive manual [V009](../backend/db/migrations/V009__global_opportunities_index.sql) adds only a
+global `(event_start,id)` index after V001–V008; it does not change RLS, grants or table structure.
+
 ## Opportunity photo uploads
 
 Owners and admins can include one optional JPEG or PNG in the existing opportunity publish flow.

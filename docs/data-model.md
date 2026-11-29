@@ -163,6 +163,11 @@ No nested-comment or image-comment column exists. Nonblank content and maximum t
 
 ## events
 
+The global discovery ticket adds manual [V009](../backend/db/migrations/V009__global_opportunities_index.sql),
+an `(event_start ASC, id ASC)` index for cross-organization upcoming pagination. Existing event
+fields, constraints, organization-scoped index and RLS are preserved. Organizer interest filters
+reuse V007 relationships and indexes; no event-interest table is introduced.
+
 Organization-created volunteer opportunities. Source: DDD p. 16.
 
 | Column | PostgreSQL type | Nullable | Keys, defaults and constraints |
