@@ -1,3 +1,4 @@
+import { PostTagPicker } from './PostTagPicker';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/auth';
 import {
@@ -33,6 +34,12 @@ export function PostEditor({
 }) {
   const { accessToken, onUnauthorized } = account;
   const [text, setText] = useState(post.textContent ?? '');
+  const [interestIds, setInterestIds] = useState(() =>
+    (post.interestTags ?? []).map(({ id }) => id),
+  );
+  const tagsChanged =
+    interestIds.length !== (post.interestTags?.length ?? 0) ||
+    (post.interestTags ?? []).some(({ id }) => !interestIds.includes(id));
   const [image, setImage] = useState<File>();
   const [preview, setPreview] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -68,6 +75,7 @@ export function PostEditor({
     onUpdate({
       textContent: updated.textContent,
       imageReference: updated.imageReference,
+      interestTags: updated.interestTags,
     });
   }
 
@@ -95,9 +103,14 @@ export function PostEditor({
         action === 'content'
           ? await editPostContent(
               post.id,
-              hasPostText(text) ? text : null,
+              tagsChanged && text === (post.textContent ?? '')
+                ? undefined
+                : hasPostText(text)
+                  ? text
+                  : null,
               accessToken,
               signal,
+              tagsChanged ? interestIds : undefined,
             )
           : await editPostImage(
               post.id,
@@ -125,6 +138,10 @@ export function PostEditor({
         setError('Couldn’t check the post. Try again.');
       } else if (code === 'STORAGE_UNAVAILABLE') {
         setError('Image uploads are unavailable. Try again later.');
+      } else if (code === 'UNKNOWN_INTEREST') {
+        setError(
+          'An interest tag is no longer available. Review your tags and try again.',
+        );
       } else if (code === 'INVALID_IMAGE') {
         setError('Choose a valid JPEG or PNG image.');
       } else if (status === 413) {
@@ -182,6 +199,14 @@ export function PostEditor({
             onChange={(event) => setText(event.target.value)}
           />
         </label>
+      )}
+      {action === 'content' && (
+        <PostTagPicker
+          account={account}
+          selected={interestIds}
+          onChange={setInterestIds}
+          disabled={busy || needsCheck}
+        />
       )}
       {action === 'content' && !canSaveContent && (
         <p className="dialog-note">

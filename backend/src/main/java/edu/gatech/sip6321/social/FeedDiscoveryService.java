@@ -14,14 +14,17 @@ class FeedDiscoveryService {
     private final OrganizationAuthorization auth;
     private final InterestRepository interests;
     private final FeedDiscoveryRepository repository;
+    private final PostInterestRepository postInterests;
 
     FeedDiscoveryService(
             OrganizationAuthorization auth,
             InterestRepository interests,
-            FeedDiscoveryRepository repository) {
+            FeedDiscoveryRepository repository,
+            PostInterestRepository postInterests) {
         this.auth = auth;
         this.interests = interests;
         this.repository = repository;
+        this.postInterests = postInterests;
     }
 
     @Transactional(readOnly = true)
@@ -40,6 +43,22 @@ class FeedDiscoveryService {
                 FeedCriteria.parse(sort, authorType, following, interestIds, recommendedOnly);
         interests.requireKnownIds(criteria.interestIds());
         var results = repository.discover(viewer, criteria, PageRequest.of(page, size));
-        return new SocialPage<>(results.getContent(), page, size, results.hasNext());
+        var tags =
+                postInterests.list(
+                        results.getContent().stream().map(item -> item.post().id()).toList());
+        var content =
+                results.getContent().stream()
+                        .map(
+                                item ->
+                                        new FeedPostResponse(
+                                                item.post()
+                                                        .withInterestTags(
+                                                                tags.getOrDefault(
+                                                                        item.post().id(),
+                                                                        List.of())),
+                                                item.following(),
+                                                item.recommendationReasons()))
+                        .toList();
+        return new SocialPage<>(content, page, size, results.hasNext());
     }
 }

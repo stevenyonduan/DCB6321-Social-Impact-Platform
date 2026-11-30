@@ -857,6 +857,17 @@ input::placeholder {
   flex: 1;
   min-width: 0;
 }
+.post-tag-picker {
+  margin-block: 0.5rem;
+}
+
+.post-tag-picker .interest-picker {
+  margin-top: 0.5rem;
+}
+
+.post-interest-tags {
+  margin-block: 0.75rem 0;
+}
 .post-card {
   padding: 20px;
   margin-bottom: 18px;

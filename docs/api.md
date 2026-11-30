@@ -158,9 +158,12 @@ the reviewed migration before merging. The tables are accessed through the backe
 
 `GET /api/posts` supports optional `sort`, `authorType`, `following`, `interestIds`, and
 `recommendedOnly` discovery parameters. The recommended group includes followed authors and
-interest-matched organizations. Filters and ordering run before pagination. Discovery items
+posts with a matching tag or publishing organization interest. Filters and ordering run before pagination. Discovery items
 include the viewer's follow status and recommendation reasons. Requests without discovery
 parameters retain the existing chronological response. [Feed discovery contract](../backend/SOCIAL_POSTS.md#personalized-feed-discovery).
+
+Post creation and text editing accept optional interest IDs from the existing catalog.
+[Post interest tag contract and V011 deployment order](../backend/SOCIAL_POSTS.md#post-interest-tags).
 
 ## Personal and organization posts and interactions
 

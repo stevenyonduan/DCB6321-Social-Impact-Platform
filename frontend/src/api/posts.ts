@@ -1,10 +1,15 @@
 import { ApiError, object, request, type Profile } from './auth';
+import { isInterestList, type Interest } from './interests';
 import { canEditOrganization } from './organizations';
 import { isAuthorSummary, type AuthorSummary } from './members';
 
 export type RecommendationReason =
   | { type: 'FOLLOWED_AUTHOR' }
-  | { type: 'MATCHED_INTEREST'; interestId: string; interestName: string };
+  | {
+      type: 'MATCHED_INTEREST' | 'MATCHED_POST_INTEREST';
+      interestId: string;
+      interestName: string;
+    };
 
 export type FeedFilters = {
   sort: 'recommended' | 'newest';
@@ -36,6 +41,7 @@ export type Post = {
   commentCount: number;
   liked: boolean;
   saved: boolean;
+  interestTags?: Interest[];
   following?: boolean;
   recommendationReasons?: RecommendationReason[];
 };
@@ -119,7 +125,8 @@ function isPost(value: unknown): value is Post {
     isCount(value.likeCount) &&
     isCount(value.commentCount) &&
     typeof value.liked === 'boolean' &&
-    typeof value.saved === 'boolean'
+    typeof value.saved === 'boolean' &&
+    (value.interestTags === undefined || isInterestList(value.interestTags))
   );
 }
 
@@ -137,7 +144,8 @@ function isDiscoveryPost(value: unknown): value is DiscoveryPost {
       (reason) =>
         object(reason) &&
         (reason.type === 'FOLLOWED_AUTHOR' ||
-          (reason.type === 'MATCHED_INTEREST' &&
+          ((reason.type === 'MATCHED_INTEREST' ||
+            reason.type === 'MATCHED_POST_INTEREST') &&
             isId(reason.interestId) &&
             isId(reason.interestName))),
     )
@@ -256,16 +264,17 @@ export function loadPost(id: string, token: string, signal: AbortSignal) {
 
 export async function editPostContent(
   id: string,
-  textContent: string | null,
+  textContent: string | null | undefined,
   token: string,
   signal: AbortSignal,
+  interestIds?: string[],
 ) {
   return postRequest(
     id,
     {
       method: 'PATCH',
       headers: { ...headers(token), 'Content-Type': 'application/json' },
-      body: jsonBody({ textContent }),
+      body: jsonBody({ textContent, interestIds }),
     },
     signal,
   );
@@ -333,6 +342,7 @@ export async function createPost(
   token: string,
   signal: AbortSignal,
   asOrganization = false,
+  interestIds: string[] = [],
 ) {
   const requestHeaders = headers(token);
   let body: string | FormData;
@@ -342,8 +352,12 @@ export async function createPost(
     body = new FormData();
     body.append('image', image);
     if (hasPostText(text)) body.append('textContent', text);
+    if (interestIds.length) body.append('interestIds', interestIds.join(','));
   } else {
-    body = jsonBody({ textContent: text });
+    body = jsonBody({
+      textContent: text,
+      interestIds: interestIds.length ? interestIds : undefined,
+    });
   }
   return request(
     asOrganization ? '/organizations/me/posts' : '/posts',

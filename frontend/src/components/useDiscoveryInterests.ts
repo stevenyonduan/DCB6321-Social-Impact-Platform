@@ -7,11 +7,13 @@ export type DiscoveryCatalog = Interest[] | 'error' | 'retrying';
 export function useDiscoveryInterests(
   accessToken: string,
   onUnauthorized: () => void,
+  enabled = true,
 ) {
   const [catalog, setCatalog] = useState<DiscoveryCatalog>();
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     void loadInterestCatalog(accessToken, controller.signal).then(
       (items) => {
@@ -25,7 +27,7 @@ export function useDiscoveryInterests(
       },
     );
     return () => controller.abort();
-  }, [accessToken, attempt, onUnauthorized]);
+  }, [accessToken, attempt, enabled, onUnauthorized]);
 
   return {
     catalog,

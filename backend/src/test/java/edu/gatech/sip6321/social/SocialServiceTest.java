@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import edu.gatech.sip6321.account.*;
+import edu.gatech.sip6321.account.interests.InterestRepository;
 import edu.gatech.sip6321.auth.ProfileResponse;
 import edu.gatech.sip6321.organization.OrganizationAuthorization;
 import edu.gatech.sip6321.organization.OrganizationFailure;
@@ -27,7 +28,14 @@ class SocialServiceTest {
     PostImageStorage storage = mock(PostImageStorage.class);
     SocialService service =
             new SocialService(
-                    auth, posts, comments, interactions, storage, Clock.fixed(NOW, ZoneOffset.UTC));
+                    auth,
+                    posts,
+                    comments,
+                    interactions,
+                    storage,
+                    Clock.fixed(NOW, ZoneOffset.UTC),
+                    mock(InterestRepository.class),
+                    mock(PostInterestRepository.class));
     Post p = mock(Post.class);
     PostResponse response =
             new PostResponse(
@@ -44,7 +52,8 @@ class SocialServiceTest {
                     false,
                     false,
                     PostResponse.AuthorType.MEMBER,
-                    null);
+                    null,
+                    List.of());
 
     @BeforeEach
     void setup() {

@@ -138,10 +138,12 @@ export function CommunityPost({
   const localFollow = feedFollow?.changes.get(`${target.kind}/${target.id}`);
   const following = localFollow ?? post.following;
   const matchedInterest = post.recommendationReasons?.find(
-    (reason) => reason.type === 'MATCHED_INTEREST',
+    (reason) => reason.type !== 'FOLLOWED_AUTHOR',
   );
   const reason = matchedInterest
-    ? `Matches your interest in ${matchedInterest.interestName}`
+    ? matchedInterest.type === 'MATCHED_POST_INTEREST'
+      ? `Tagged with ${matchedInterest.interestName}, one of your interests`
+      : `Matches your interest in ${matchedInterest.interestName}`
     : following
       ? organization
         ? 'You follow this organization'
@@ -280,6 +282,16 @@ export function CommunityPost({
       {post.textContent && <p className="post-text">{post.textContent}</p>}
       {post.imageReference && (
         <PostImage key={post.imageReference} reference={post.imageReference} />
+      )}
+      {Boolean(post.interestTags?.length) && (
+        <ul
+          className="profile-interest-tags post-interest-tags"
+          aria-label="Post interest tags"
+        >
+          {post.interestTags?.map(({ id, name }) => (
+            <li key={id}>{name}</li>
+          ))}
+        </ul>
       )}
       <p className="post-stats" aria-live="polite">
         {post.likeCount} {post.likeCount === 1 ? 'like' : 'likes'} ·{' '}

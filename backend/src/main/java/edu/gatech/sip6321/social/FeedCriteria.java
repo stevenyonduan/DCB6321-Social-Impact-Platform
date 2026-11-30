@@ -1,6 +1,5 @@
 package edu.gatech.sip6321.social;
 
-import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
@@ -45,22 +44,6 @@ record FeedCriteria(
                     case null -> false;
                     default -> throw SocialFailure.invalid();
                 };
-        return new FeedCriteria(ranked, author, follow, parseInterests(interestIds), only);
-    }
-
-    private static Set<UUID> parseInterests(String value) {
-        if (value == null) return Set.of();
-        var result = new HashSet<UUID>();
-        try {
-            for (String part : value.split(",", -1)) {
-                if (part.length() != 36) throw SocialFailure.invalid();
-                UUID id = UUID.fromString(part);
-                if (!id.toString().equalsIgnoreCase(part)) throw SocialFailure.invalid();
-                result.add(id);
-            }
-        } catch (IllegalArgumentException e) {
-            throw SocialFailure.invalid();
-        }
-        return Set.copyOf(result);
+        return new FeedCriteria(ranked, author, follow, SocialBody.interestIds(interestIds), only);
     }
 }

@@ -33,15 +33,21 @@ class FeedDiscoveryRepository {
                                SELECT 1 FROM public.organization_follows f
                                WHERE f.follower_user_id = :viewer AND f.organization_id = p.organization_id
                            ) END AS following,
-                           matched.id AS interest_id, matched.name AS interest_name
+                           matched.id AS interest_id, matched.name AS interest_name, matched.direct AS direct_interest
                     FROM public.posts p
                     LEFT JOIN LATERAL (
-                        SELECT i.id, i.name
-                        FROM public.organization_interests oi
-                        JOIN public.user_interests ui ON ui.interest_id = oi.interest_id
-                        JOIN public.interests i ON i.id = oi.interest_id
-                        WHERE oi.organization_id = p.organization_id AND ui.user_id = :viewer
-                        ORDER BY lower(i.name), i.id
+                        SELECT i.id, i.name, tags.direct
+                        FROM (
+                            SELECT interest_id, true AS direct FROM public.post_interests
+                            WHERE post_id = p.id
+                            UNION ALL
+                            SELECT interest_id, false FROM public.organization_interests
+                            WHERE organization_id = p.organization_id
+                        ) tags
+                        JOIN public.user_interests ui ON ui.interest_id = tags.interest_id
+                        JOIN public.interests i ON i.id = tags.interest_id
+                        WHERE ui.user_id = :viewer
+                        ORDER BY tags.direct DESC, lower(i.name), i.id
                         LIMIT 1
                     ) matched ON true
                     WHERE true
@@ -53,10 +59,15 @@ class FeedDiscoveryRepository {
         if (!criteria.interestIds().isEmpty())
             sql +=
                     """
-                    AND EXISTS (
-                        SELECT 1 FROM public.organization_interests oi
-                        WHERE oi.organization_id = p.organization_id
-                          AND oi.interest_id = ANY(:interests)
+                    AND (
+                        EXISTS (
+                            SELECT 1 FROM public.post_interests pi
+                            WHERE pi.post_id = p.id AND pi.interest_id = ANY(:interests)
+                        ) OR EXISTS (
+                            SELECT 1 FROM public.organization_interests oi
+                            WHERE oi.organization_id = p.organization_id
+                              AND oi.interest_id = ANY(:interests)
+                        )
                     )
                     """;
         sql +=
@@ -77,6 +88,7 @@ class FeedDiscoveryRepository {
         sql +=
                 """
                  SELECT s.id, s.created_at, s.recommended, s.following, s.interest_id, s.interest_name,
+                        s.direct_interest,
                         p.author_id, p.organization_id, p.text_content, p.image_url, p.updated_at,
                         a.first_name, a.last_name, a.avatar_url, o.name AS organization_name,
                         (SELECT count(*) FROM public.post_interactions i
@@ -133,6 +145,7 @@ class FeedDiscoveryRepository {
                 post,
                 rs.getBoolean("following"),
                 rs.getObject("interest_id", UUID.class),
-                rs.getString("interest_name"));
+                rs.getString("interest_name"),
+                rs.getBoolean("direct_interest"));
     }
 }
