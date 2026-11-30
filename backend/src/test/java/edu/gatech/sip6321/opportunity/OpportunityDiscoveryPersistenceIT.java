@@ -84,7 +84,8 @@ class OpportunityDiscoveryPersistenceIT {
                             "V006__create_social_posts.sql",
                             "V007__create_interests.sql",
                             "V008__unified_social_feed_index.sql",
-                            "V009__global_opportunities_index.sql"))
+                            "V009__global_opportunities_index.sql",
+                            "V010__create_follows.sql"))
                 statement.execute(Files.readString(Path.of("db/migrations", name)));
         }
     }
@@ -94,6 +95,7 @@ class OpportunityDiscoveryPersistenceIT {
         when(clock.instant()).thenReturn(NOW);
         for (String table :
                 List.of(
+                        "organization_follows",
                         "organization_interests",
                         "user_interests",
                         "events",
@@ -162,6 +164,35 @@ class OpportunityDiscoveryPersistenceIT {
                                 volunteer))
                 .containsEntry("organization_id", null)
                 .containsEntry("organization_role", null);
+    }
+
+    @Test
+    void recommendedSortPromotesFollowedOrInterestMatchedOrganizationsBeforePaging()
+            throws Exception {
+        var general = event(orgC, "2027-01-14T12:00:00Z");
+        var interestMatch = event(orgA, "2027-01-16T12:00:00Z");
+        var followed = event(orgB, "2027-01-15T12:00:00Z");
+        jdbc.update(
+                "INSERT INTO public.organization_follows(follower_user_id,organization_id) VALUES (?,?),(?,?),(?,?)",
+                volunteer,
+                orgA,
+                volunteer,
+                orgB,
+                creator,
+                orgC);
+        assertThat(ids(list(""))).containsExactly(general, followed, interestMatch);
+        assertThat(ids(list("sort=soonest"))).containsExactly(general, followed, interestMatch);
+        assertThat(ids(list("sort=recommended&size=1&page=0"))).containsExactly(followed);
+        assertThat(ids(list("sort=recommended&size=1&page=1"))).containsExactly(interestMatch);
+        assertThat(ids(list("sort=recommended&size=1&page=2"))).containsExactly(general);
+        assertThat(ids(list("sort=recommended&startDate=2027-01-15&interestIds=" + FIRST)))
+                .containsExactly(interestMatch);
+        assertThat(queryCounts("sort=recommended&size=100")[0]).isEqualTo(1);
+
+        jdbc.update("DELETE FROM public.organization_follows WHERE follower_user_id=?", volunteer);
+        assertThat(ids(list("sort=recommended"))).containsExactly(interestMatch, general, followed);
+        jdbc.update("DELETE FROM public.user_interests WHERE user_id=?", volunteer);
+        assertThat(ids(list("sort=recommended"))).containsExactly(general, followed, interestMatch);
     }
 
     @Test

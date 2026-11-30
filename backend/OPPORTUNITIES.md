@@ -16,6 +16,7 @@ registration contracts are preserved.
 | `startDate` | Optional inclusive event-start calendar date in UTC, strict `YYYY-MM-DD`, years 0001–9999 |
 | `endDate` | Optional inclusive event-start calendar date in UTC, same format |
 | `interestIds` | Optional comma-separated canonical UUIDs from `GET /api/interests`; case-insensitive; duplicates collapse |
+| `sort` | `soonest` (default) or `recommended` |
 
 Omit dates for all upcoming events; either bound may be used alone. Dates filter **event start**,
 using `>= startDate at 00:00 UTC` and `< the day after endDate at 00:00 UTC`. Late events on the
@@ -72,8 +73,13 @@ The parameterized JDBC query applies all predicates in SQL **before** `ORDER BY`
 and `OFFSET page * size`. A correlated `EXISTS` interest predicate prevents duplicates even for
 organizers matching several tags. The extra row determines `Slice.hasNext` without a total-event
 count query; it is removed from the response. The optional catalog validation is one fixed query,
-not a query per event. Organization names require no additional lookups. Ordering is always
-`event_start ASC, id ASC`, using PostgreSQL UUID ordering for ties. Changed data or advancing time
+not a query per event. Organization names require no additional lookups. The default is
+`event_start ASC, id ASC`, using PostgreSQL UUID ordering for ties. With `sort=recommended`,
+the query first promotes events whose organizer the verified viewer follows or whose interests
+overlap the viewer's selections, then applies the same soonest-first order within each group.
+The date and interest filters work in both modes. Recommended order reads existing V007 interest
+relationships and V010 organization follows. An empty follow and interest selection gives the
+default chronological result. Unsupported sort values return `400 INVALID_REQUEST`. Changed data or advancing time
 between requests can shift offset pages; there is no cross-request snapshot or cursor guarantee.
 
 Errors use the existing `{code,message}` envelope and sanitized messages. Missing/invalid/expired

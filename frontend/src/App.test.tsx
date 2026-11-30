@@ -793,8 +793,8 @@ describe('organization opportunities', () => {
     const today = Date.parse(new Date().toISOString().slice(0, 10));
     const dateAt = (day: number) =>
       new Date(today + day * 86_400_000).toISOString().slice(0, 10);
-    const filtered = `${globalOpportunityPath}&startDate=${dateAt(3)}&endDate=${dateAt(12)}&interestIds=${interestId}`;
-    const withoutEnd = `${globalOpportunityPath}&startDate=${dateAt(3)}&interestIds=${interestId}`;
+    const filtered = `${globalOpportunityPath}&startDate=${dateAt(3)}&endDate=${dateAt(12)}&interestIds=${interestId}&sort=recommended`;
+    const withoutEnd = `${globalOpportunityPath}&startDate=${dateAt(3)}&interestIds=${interestId}&sort=recommended`;
     vi.mocked(fetch).mockImplementation(async (url) => {
       if (url === '/api/users/me') return json(profile);
       if (url === feedPath) return json(emptyFeed);
@@ -820,12 +820,14 @@ describe('organization opportunities', () => {
     await screen.findByRole('heading', { name: globalEvent.title });
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByRole('heading', { name: 'Later workday' });
-    await user.click(screen.getByRole('button', { name: 'Filters' }));
-    const panel = within(
-      screen.getByRole('dialog', { name: 'Filter opportunities' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Filter & sort' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filter & sort' }));
     await user.click(
       await panel.findByRole('checkbox', { name: 'Food Access' }),
+    );
+    await user.selectOptions(
+      panel.getByRole('combobox', { name: 'Sort by' }),
+      'recommended',
     );
     expect(panel.queryByRole('slider')).toBeNull();
     await user.click(panel.getByRole('checkbox', { name: 'Any date' }));
@@ -836,7 +838,7 @@ describe('organization opportunities', () => {
     fireEvent.change(from, { target: { value: '20' } });
     expect((from as HTMLInputElement).value).toBe('12');
     fireEvent.change(from, { target: { value: '3' } });
-    await user.click(panel.getByRole('button', { name: 'Apply filters' }));
+    await user.click(panel.getByRole('button', { name: 'Apply' }));
     await screen.findByText('No upcoming opportunities match your filters.');
     expect(fetch).toHaveBeenCalledWith(
       filtered,
@@ -846,7 +848,9 @@ describe('organization opportunities', () => {
         }),
       }),
     );
-    const active = screen.getByRole('button', { name: 'Filters (active)' });
+    const active = screen.getByRole('button', {
+      name: 'Filter & sort (active)',
+    });
     await waitFor(() => expect(document.activeElement).toBe(active));
     await user.click(active);
     expect(
@@ -859,14 +863,92 @@ describe('organization opportunities', () => {
     const reopenedTo = screen.getByRole('slider', { name: 'To date' });
     fireEvent.change(reopenedTo, { target: { value: '91' } });
     expect(reopenedTo.getAttribute('aria-valuetext')).toBe('No end date');
-    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() =>
       expect(fetch).toHaveBeenCalledWith(withoutEnd, expect.anything()),
     );
-    await user.click(screen.getByRole('button', { name: 'Filters (active)' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Filter & sort (active)' }),
+    );
     await user.click(screen.getByRole('button', { name: 'Clear all' }));
     await screen.findByRole('heading', { name: globalEvent.title });
-    expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Filter & sort' })).toBeTruthy();
+  });
+
+  it('starts with soonest events and requests recommended order from page zero', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    const soonest = { ...opportunity, organizationName: organization.name };
+    const recommended = { ...soonest, title: 'Recommended workday' };
+    const recommendedPath = `${globalOpportunityPath}&sort=recommended`;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === feedPath) return json(emptyFeed);
+      if (url === globalOpportunityPath)
+        return json({ ...emptyOpportunities, items: [soonest], hasNext: true });
+      if (url === '/api/opportunities?page=1&size=20')
+        return json({
+          ...emptyOpportunities,
+          page: 1,
+          items: [{ ...soonest, title: 'Second page' }],
+        });
+      if (url === recommendedPath)
+        return json({ ...emptyOpportunities, items: [recommended] });
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    const column = within(
+      await screen.findByRole('region', { name: 'Upcoming opportunities' }),
+    );
+    await column.findByRole('heading', { name: soonest.title });
+    expect(column.queryByRole('combobox')).toBeNull();
+    await user.click(column.getByRole('button', { name: 'Next' }));
+    await column.findByRole('heading', { name: 'Second page' });
+    await user.click(column.getByRole('button', { name: 'Filter & sort' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filter & sort' }));
+    const sort = panel.getByRole<HTMLSelectElement>('combobox', {
+      name: 'Sort by',
+    });
+    expect(sort.value).toBe('soonest');
+    await user.selectOptions(sort, 'recommended');
+    expect(fetch).not.toHaveBeenCalledWith(recommendedPath, expect.anything());
+    await user.click(panel.getByRole('button', { name: 'Apply' }));
+    await column.findByRole('heading', { name: recommended.title });
+    expect(fetch).toHaveBeenCalledWith(recommendedPath, expect.anything());
+
+    const active = column.getByRole('button', {
+      name: 'Filter & sort (active)',
+    });
+    await user.click(active);
+    const reopened = within(
+      screen.getByRole('dialog', { name: 'Filter & sort' }),
+    );
+    await user.selectOptions(
+      reopened.getByRole('combobox', { name: 'Sort by' }),
+      'soonest',
+    );
+    await user.click(
+      reopened.getByRole('button', { name: 'Close filter and sort' }),
+    );
+    expect(
+      column.getByRole('heading', { name: recommended.title }),
+    ).toBeTruthy();
+    await user.click(active);
+    const persisted = within(
+      screen.getByRole('dialog', { name: 'Filter & sort' }),
+    );
+    expect(persisted.getByRole('combobox', { name: 'Sort by' })).toHaveProperty(
+      'value',
+      'recommended',
+    );
+    await user.selectOptions(
+      persisted.getByRole('combobox', { name: 'Sort by' }),
+      'soonest',
+    );
+    await user.click(persisted.getByRole('button', { name: 'Apply' }));
+    await column.findByRole('heading', { name: soonest.title });
   });
 
   it('preloads interests and waits to open filters until the first request settles', async () => {
@@ -883,15 +965,13 @@ describe('organization opportunities', () => {
 
     const user = userEvent.setup();
     render(<App />);
-    const button = await screen.findByRole('button', { name: 'Filters' });
+    const button = await screen.findByRole('button', { name: 'Filter & sort' });
     await waitFor(() => expect(loadInterestCatalog).toHaveBeenCalledTimes(1));
     await user.click(button);
     expect(screen.getByRole('button', { name: 'Loading filters…' })).toBe(
       button,
     );
-    expect(
-      screen.queryByRole('dialog', { name: 'Filter opportunities' }),
-    ).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Filter & sort' })).toBeNull();
 
     await act(async () =>
       finish([
@@ -899,10 +979,12 @@ describe('organization opportunities', () => {
       ]),
     );
     const panel = within(
-      await screen.findByRole('dialog', { name: 'Filter opportunities' }),
+      await screen.findByRole('dialog', { name: 'Filter & sort' }),
     );
     expect(panel.getByRole('checkbox', { name: 'Food Access' })).toBeTruthy();
-    await user.click(panel.getByRole('button', { name: 'Close filters' }));
+    await user.click(
+      panel.getByRole('button', { name: 'Close filter and sort' }),
+    );
     await user.click(button);
     expect(
       await screen.findByRole('checkbox', { name: 'Food Access' }),

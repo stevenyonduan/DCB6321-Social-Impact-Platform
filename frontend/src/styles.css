@@ -1210,8 +1210,12 @@ input::placeholder {
 }
 .opportunity-filter-trigger {
   flex: none;
-  padding: 8px 12px;
+  padding: 7px 10px;
+  font-size: 12px;
   white-space: nowrap;
+}
+.opportunity-filter-trigger[data-active='true'] {
+  border-color: var(--green);
 }
 .opportunity-filter-trigger svg {
   width: 15px;
@@ -1235,6 +1239,24 @@ input::placeholder {
 .opportunity-filter-dialog .opportunity-filter-close {
   position: absolute;
   inset: 20px 20px auto auto;
+}
+.opportunity-filter-dialog .opportunity-sort {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 18px;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+.opportunity-sort select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
 }
 .opportunity-filter-dialog fieldset + fieldset {
   margin-top: 18px;

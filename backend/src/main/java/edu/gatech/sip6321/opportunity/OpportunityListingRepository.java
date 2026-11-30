@@ -22,7 +22,12 @@ class OpportunityListingRepository {
     }
 
     Slice<OpportunityCard> upcoming(
-            Instant cutoff, Instant start, Instant end, Set<UUID> interestIds, Pageable pageable) {
+            Instant cutoff,
+            Instant start,
+            Instant end,
+            Set<UUID> interestIds,
+            UUID recommendedFor,
+            Pageable pageable) {
         // Only fixed SQL fragments are composed; every request value is a bound parameter.
         String sql =
                 """
@@ -43,8 +48,22 @@ class OpportunityListingRepository {
                      WHERE oi.organization_id = e.organization_id
                        AND oi.interest_id = ANY(:interestIds))
                 """;
-        sql += " ORDER BY e.event_start ASC, e.id ASC LIMIT :limit OFFSET :offset";
+        sql += " ORDER BY ";
+        if (recommendedFor != null)
+            sql +=
+                    """
+                    (EXISTS (
+                        SELECT 1 FROM public.organization_follows f
+                        WHERE f.follower_user_id = :viewer AND f.organization_id = e.organization_id
+                    ) OR EXISTS (
+                        SELECT 1 FROM public.organization_interests oi
+                        JOIN public.user_interests ui ON ui.interest_id = oi.interest_id
+                        WHERE oi.organization_id = e.organization_id AND ui.user_id = :viewer
+                    )) DESC,
+                    """;
+        sql += "e.event_start ASC, e.id ASC LIMIT :limit OFFSET :offset";
         var query = jdbc.sql(sql).param("cutoff", Timestamp.from(cutoff));
+        if (recommendedFor != null) query = query.param("viewer", recommendedFor);
         if (start != null) query = query.param("start", Timestamp.from(start));
         if (end != null) query = query.param("end", Timestamp.from(end));
         if (!interestIds.isEmpty())
