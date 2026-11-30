@@ -774,6 +774,13 @@ input::placeholder {
 .organization-header-actions {
   align-items: flex-start;
 }
+.profile-follow > .form-error {
+  margin-top: 6px;
+  max-width: 20ch;
+}
+.profile-follow > .form-error + .button {
+  margin-top: 6px;
+}
 .organization-form-dialog fieldset {
   min-width: 0;
   padding: 0;

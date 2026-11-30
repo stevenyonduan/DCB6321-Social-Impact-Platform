@@ -5,6 +5,7 @@ import {
   memberName,
   type MemberProfile as Profile,
 } from '../api/members';
+import { FollowButton } from '../components/FollowButton';
 import type { CommunityAccount } from '../components/CommunityPost';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { MyActivity } from '../components/MyActivity';
@@ -83,6 +84,17 @@ export function MemberProfile({
   return (
     <PersonalProfileLayout
       name={memberName(result)}
+      actions={
+        result.id !== account.profile.id && (
+          <FollowButton
+            kind="member"
+            id={result.id}
+            name={memberName(result)}
+            accessToken={accessToken}
+            onUnauthorized={onUnauthorized}
+          />
+        )
+      }
       avatar={
         <MemberAvatar
           member={result}

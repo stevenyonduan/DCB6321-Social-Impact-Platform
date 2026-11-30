@@ -12,6 +12,7 @@ import {
   organizationRequest,
   type OrganizationProfile,
 } from '../api/organizations';
+import { FollowButton } from '../components/FollowButton';
 import {
   InterestPicker,
   ProfileInterestTags,
@@ -252,36 +253,42 @@ export function OrganizationPage({
               </p>
             )}
           </div>
-          {(canEditAdmins || (canEdit && !draft)) && (
-            <div className="organization-form-actions organization-header-actions">
-              {canEdit && !draft && (
-                <button
-                  ref={editButton}
-                  className="button primary"
-                  onClick={() => {
-                    setSaved(false);
-                    setDraft({
-                      name: profile.name,
-                      description: profile.description ?? '',
-                      website: profile.website ?? '',
-                    });
-                    requestAnimationFrame(() =>
-                      document.getElementById('organization-name')?.focus(),
-                    );
-                  }}
-                >
-                  <Pencil aria-hidden="true" /> Edit profile
-                </button>
-              )}
-              {canEditAdmins && (
-                <EditOrganizationAdmins
-                  key={account.id}
-                  accessToken={accessToken}
-                  onUnauthorized={onUnauthorized}
-                />
-              )}
-            </div>
-          )}
+          <div className="organization-form-actions organization-header-actions">
+            <FollowButton
+              key={account.id}
+              kind="organization"
+              id={profile.id}
+              name={profile.name}
+              accessToken={accessToken}
+              onUnauthorized={onUnauthorized}
+            />
+            {canEdit && !draft && (
+              <button
+                ref={editButton}
+                className="button primary"
+                onClick={() => {
+                  setSaved(false);
+                  setDraft({
+                    name: profile.name,
+                    description: profile.description ?? '',
+                    website: profile.website ?? '',
+                  });
+                  requestAnimationFrame(() =>
+                    document.getElementById('organization-name')?.focus(),
+                  );
+                }}
+              >
+                <Pencil aria-hidden="true" /> Edit profile
+              </button>
+            )}
+            {canEditAdmins && (
+              <EditOrganizationAdmins
+                key={account.id}
+                accessToken={accessToken}
+                onUnauthorized={onUnauthorized}
+              />
+            )}
+          </div>
         </div>
       </div>
       <div className="content-width profile-details organization-details">
