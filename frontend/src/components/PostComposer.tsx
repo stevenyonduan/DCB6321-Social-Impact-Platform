@@ -14,14 +14,18 @@ import {
   postImageTypes,
   type Post,
 } from '../api/posts';
+import { PostTagPicker } from './PostTagPicker';
+import type { useDiscoveryInterests } from './useDiscoveryInterests';
 import { CommunityAvatar, type CommunityAccount } from './CommunityPost';
 
 export function PostComposer({
   account,
   onPosted,
+  interests,
 }: {
   account: CommunityAccount;
   onPosted: (post: Post) => void;
+  interests?: ReturnType<typeof useDiscoveryInterests>;
 }) {
   const { profile, accessToken, onUnauthorized } = account;
   const canPublishOrganization =
@@ -31,6 +35,7 @@ export function PostComposer({
   const [asOrganization, setAsOrganization] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [text, setText] = useState('');
+  const [interestIds, setInterestIds] = useState<string[]>([]);
   const [image, setImage] = useState<File | null>(null);
   const [preview, setPreview] = useState('');
   const [saving, setSaving] = useState(false);
@@ -71,6 +76,7 @@ export function PostComposer({
   function close() {
     setExpanded(false);
     setText('');
+    setInterestIds([]);
     setAsOrganization(false);
     setImage(null);
     setPreview('');
@@ -93,6 +99,7 @@ export function PostComposer({
         accessToken,
         controller.signal,
         canPublishOrganization && asOrganization,
+        interestIds,
       );
       if (controller.signal.aborted) return;
       onPosted(post);
@@ -107,6 +114,13 @@ export function PostComposer({
       )
         setError(
           'Image uploads are unavailable. Remove the image to post text, or try again later.',
+        );
+      else if (
+        failure instanceof ApiError &&
+        failure.code === 'UNKNOWN_INTEREST'
+      )
+        setError(
+          'An interest tag is no longer available. Review your tags and try again.',
         );
       else if (failure instanceof ApiError && failure.code === 'INVALID_IMAGE')
         setError(
@@ -185,6 +199,13 @@ export function PostComposer({
               </button>
             </div>
           )}
+          <PostTagPicker
+            account={account}
+            interests={interests}
+            selected={interestIds}
+            onChange={setInterestIds}
+            disabled={saving}
+          />
           {imageError && (
             <p className="form-error" role="alert">
               {imageError}

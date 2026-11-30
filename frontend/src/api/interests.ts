@@ -8,7 +8,7 @@ const selectionPaths = {
   organization: '/organizations/me/interests',
 };
 
-function isInterestList(value: unknown): value is Interest[] {
+export function isInterestList(value: unknown): value is Interest[] {
   return (
     Array.isArray(value) &&
     value.every(

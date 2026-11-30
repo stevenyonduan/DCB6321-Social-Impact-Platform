@@ -58,15 +58,17 @@ export function DiscoveryInterestOptions({
   selected,
   onChange,
   onRetry,
+  disabled = false,
 }: {
   catalog: DiscoveryCatalog;
   selected: string[];
   onChange: (ids: string[]) => void;
   onRetry: () => void;
+  disabled?: boolean;
 }) {
   const [limited] = useState(!Array.isArray(catalog));
   return (
-    <fieldset className="interest-picker">
+    <fieldset className="interest-picker" disabled={disabled}>
       <legend>Interests</legend>
       <div className={limited ? 'discovery-interest-retry' : undefined}>
         {catalog === 'error' ? (

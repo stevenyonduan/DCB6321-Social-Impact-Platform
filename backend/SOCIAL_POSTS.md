@@ -26,24 +26,42 @@ with none of the discovery controls retain the chronological feed and its origin
 | `recommendedOnly` | `true` or `false` (default). |
 
 The recommended group consists of posts from followed people, followed organizations, and
-organizations whose interests overlap the viewer's. Recommended sort shows that group first.
+posts with a tag or publishing organization interest that overlaps the viewer's interests.
+Recommended sort shows that group first.
 Both groups sort by creation time descending and post UUID descending. The optional
 `recommendedOnly=true` restricts results to the same group in either sort. A viewer without
 follows or interests still sees all posts by default. Filters combine before pagination.
-Interest filters match any selected catalog interest on the publishing organization. Personal
-posts have no interest tags. Follow filters use the visible author, and `not-following`
-excludes the viewer's own personal posts.
+Interest filters match any selected catalog ID on the post or its publishing organization. Each
+post appears once even when both sources match. Follow filters use the visible author, and
+`not-following` excludes the viewer's own personal posts.
 
 Discovery items add `following` and `recommendationReasons` to the usual post fields. Reasons
 are `{"type":"FOLLOWED_AUTHOR"}` and `{"type":"MATCHED_INTEREST","interestId":"<UUID>","interestName":"Food Access"}`.
-At most one matching interest is shown, selected by case-insensitive catalog name and ID.
-Both reasons can appear on one post. An item outside the recommended group has an empty reason list.
+Direct post matches use `MATCHED_POST_INTEREST` with the same interest fields. At most one matching
+interest is shown. A direct match takes precedence over an organization interest. Ties use
+case-insensitive catalog name and ID. The interest and follow reasons can appear together.
+An item outside the recommended group has an empty reason list.
 
 Example: `GET /api/posts?sort=recommended&authorType=organization&following=not-following&page=0&size=20`.
 Invalid options return `400 INVALID_REQUEST`; unknown catalog IDs return `400 UNKNOWN_INTEREST`.
 The verified caller supplies the identity for follows, interests and interaction flags. The query
-uses the existing V007 and V010 relationships and needs no new migration. Saved posts, post
-details and mutations retain their existing API contracts. Home controls are handled by SCRUM-71.
+uses the V007 interests, V010 follows, and V011 post tags.
+
+## Post interest tags
+
+Apply [V011](db/migrations/V011__create_post_interests.sql) after V010 and before deploying the
+backend. It adds a backend-only junction table with RLS and browser-role revocations. Existing
+posts start with an empty tag list.
+
+Both personal and organization post creation accept an optional JSON `interestIds` array of
+catalog UUIDs or a single comma-separated `interestIds` text field in multipart requests.
+`PATCH /api/posts/{postId}` accepts the same JSON array. Omission preserves the current tags and
+an empty array clears them. Tag changes use the same authorization as editing post text.
+Duplicate IDs collapse. Unknown IDs return `400 UNKNOWN_INTEREST` and malformed payloads return
+`400 INVALID_REQUEST`. A post still requires text or an image.
+
+Post responses include `interestTags`, a list of `{id,name}` objects for the post's explicit tags.
+Collection responses load tags in one batched lookup for the whole page.
 
 ## API contract
 
@@ -294,7 +312,8 @@ SCRUM-15 group membership remain external/future work.
 
 Frontend developers can use JSON creation for text-only and FormData for images. Let the browser
 set the multipart boundary; never manually set multipart Content-Type when sending FormData.
-Send only `image` and optional `textContent`. Use the current Supabase access token, handle existing
+Send `image`, optional `textContent`, and optional comma-separated `interestIds`. Use the current
+Supabase access token and handle existing
 refresh/expiry flows, and refresh the relevant feed/post/saved page after successful mutations.
 Like/save changes can be retried idempotently; creation/comments need care after a network timeout
 because they have no idempotency key. The organization-author extension includes composer, author
@@ -435,7 +454,8 @@ Final focused verification after the test-only cleanup also passed:
 ## Organization authors — approved extension
 
 `POST /api/organizations/me/posts` accepts the same JSON `{ "textContent": "Join us!" }` or
-multipart `image` plus optional `textContent` as personal creation. Both return 201. Example development requests (placeholder token only):
+multipart `image` plus optional `textContent` as personal creation. Both allow optional
+[interest IDs](#post-interest-tags) and return 201. Example development requests (placeholder token only):
 
 ```sh
 curl -i -X POST http://127.0.0.1:8080/api/organizations/me/posts -H 'Authorization: Bearer DEVELOPMENT_ACCESS_TOKEN' -H 'Content-Type: application/json' --data '{"textContent":"Join us!"}'

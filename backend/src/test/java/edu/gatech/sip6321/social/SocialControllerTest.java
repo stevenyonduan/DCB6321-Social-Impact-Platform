@@ -43,6 +43,7 @@ class SocialControllerTest {
     @MockitoBean SupabaseAuthClient auth;
     @MockitoBean UserService users;
     @MockitoBean PostRepository posts;
+    @MockitoBean PostInterestRepository postInterests;
     @MockitoBean InterestRepository interests;
     @MockitoBean FeedDiscoveryRepository feedDiscovery;
     @MockitoBean CommentRepository comments;
@@ -83,7 +84,8 @@ class SocialControllerTest {
                                         true,
                                         false,
                                         PostResponse.AuthorType.MEMBER,
-                                        null)));
+                                        null,
+                                        List.of())));
         when(posts.feed(eq(user), any())).thenReturn(new SliceImpl<>(List.of()));
         when(posts.saved(eq(user), any())).thenReturn(new SliceImpl<>(List.of()));
         when(clock.instant()).thenReturn(SocialServiceTest.NOW);

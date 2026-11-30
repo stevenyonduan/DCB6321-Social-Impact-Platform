@@ -1,5 +1,6 @@
 package edu.gatech.sip6321.social;
 
+import edu.gatech.sip6321.account.interests.InterestRepository;
 import edu.gatech.sip6321.organization.OrganizationAuthorization;
 import java.time.Clock;
 import java.util.*;
@@ -23,6 +24,8 @@ public class SocialService {
     private final InteractionRepository interactions;
     private final PostImageStorage storage;
     private final Clock clock;
+    private final InterestRepository interests;
+    private final PostInterestRepository postInterests;
 
     public SocialService(
             OrganizationAuthorization auth,
@@ -30,13 +33,17 @@ public class SocialService {
             CommentRepository comments,
             InteractionRepository interactions,
             PostImageStorage storage,
-            Clock clock) {
+            Clock clock,
+            InterestRepository interests,
+            PostInterestRepository postInterests) {
         this.auth = auth;
         this.posts = posts;
         this.comments = comments;
         this.interactions = interactions;
         this.storage = storage;
         this.clock = clock;
+        this.interests = interests;
+        this.postInterests = postInterests;
     }
 
     private UUID account(List<String> headers) {
@@ -67,44 +74,77 @@ public class SocialService {
         return posts.view(user, id).orElseThrow(SocialFailure::missing);
     }
 
+    private PostResponse taggedView(UUID user, UUID id) {
+        var post = view(user, id);
+        return post.withInterestTags(postInterests.list(List.of(id)).getOrDefault(id, List.of()));
+    }
+
     public PostResponse get(List<String> headers, UUID id) {
-        return view(account(headers), id);
+        return taggedView(account(headers), id);
     }
 
     public SocialPage<PostResponse> feed(List<String> headers, int page, int size, boolean saved) {
         var user = account(headers);
         var pageable = page(page, size);
         var result = saved ? posts.saved(user, pageable) : posts.feed(user, pageable);
-        return new SocialPage<>(result.getContent(), page, size, result.hasNext());
+        var tags = postInterests.list(result.getContent().stream().map(PostResponse::id).toList());
+        var content =
+                result.getContent().stream()
+                        .map(post -> post.withInterestTags(tags.getOrDefault(post.id(), List.of())))
+                        .toList();
+        return new SocialPage<>(content, page, size, result.hasNext());
     }
 
     @Transactional
     public PostResponse create(List<String> headers, String text, MultipartFile file) {
-        var user = account(headers);
-        return create(user, null, text, file);
+        return create(headers, text, file, Set.of());
+    }
+
+    @Transactional
+    public PostResponse create(
+            List<String> headers, String text, MultipartFile file, Set<UUID> interestIds) {
+        return create(account(headers), null, text, file, interestIds);
     }
 
     @Transactional
     public PostResponse createOrganization(List<String> headers, String text, MultipartFile file) {
-        var manager = auth.manager(headers);
-        return create(manager.id(), manager.organizationId(), text, file);
+        return createOrganization(headers, text, file, Set.of());
     }
 
-    private PostResponse create(UUID user, UUID organization, String text, MultipartFile file) {
+    @Transactional
+    public PostResponse createOrganization(
+            List<String> headers, String text, MultipartFile file, Set<UUID> interestIds) {
+        var manager = auth.manager(headers);
+        return create(manager.id(), manager.organizationId(), text, file, interestIds);
+    }
+
+    private PostResponse create(
+            UUID user, UUID organization, String text, MultipartFile file, Set<UUID> interestIds) {
         SocialText.validate(text);
         if (file == null && !SocialText.meaningful(text)) throw SocialFailure.invalid();
+        interests.requireKnownIds(interestIds);
         String image = file == null ? null : upload(file);
         var p = posts.saveAndFlush(Post.create(user, organization, text, image));
-        return view(user, p.id());
+        if (!interestIds.isEmpty()) postInterests.replace(p.id(), interestIds);
+        return taggedView(user, p.id());
     }
 
     @Transactional
     public PostResponse patch(List<String> headers, UUID id, boolean supplied, String text) {
+        return patch(headers, id, supplied, text, null);
+    }
+
+    @Transactional
+    public PostResponse patch(
+            List<String> headers, UUID id, boolean supplied, String text, Set<UUID> interestIds) {
         var user = account(headers);
         var p = owned(headers, id, user);
+        if (interestIds != null) interests.requireKnownIds(interestIds);
         if (supplied) p.text(text, clock.instant());
+        else if (interestIds != null) p.touch(clock.instant());
+        if (interestIds != null) postInterests.replace(id, interestIds);
         posts.flush();
-        return view(user, id);
+        return taggedView(user, id);
     }
 
     @Transactional
@@ -124,7 +164,7 @@ public class SocialService {
         p.image(remove ? null : upload(file), clock.instant());
         cleanupAfterCommit(old);
         posts.flush();
-        return view(user, id);
+        return taggedView(user, id);
     }
 
     @Transactional

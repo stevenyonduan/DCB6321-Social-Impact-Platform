@@ -145,6 +145,7 @@ export function CommunityPosts({
       {!saved && (
         <PostComposer
           account={account}
+          interests={interests}
           onPosted={() => {
             setPosted(true);
             setPosts([]);
@@ -189,13 +190,26 @@ export function CommunityPosts({
             );
             requestAnimationFrame(() => removalFeedback.current?.focus());
           }}
-          onUpdate={(changes) =>
+          onUpdate={(changes) => {
+            if (
+              !saved &&
+              changes.interestTags &&
+              (changes.interestTags.length !==
+                (post.interestTags?.length ?? 0) ||
+                changes.interestTags.some(
+                  ({ id }) => !post.interestTags?.some((tag) => tag.id === id),
+                ))
+            ) {
+              setPosts([]);
+              setQuery((current) => ({ ...current, page: 0 }));
+              return;
+            }
             setPosts((existing) =>
               existing.map((item) =>
                 item.id === post.id ? { ...item, ...changes } : item,
               ),
-            )
-          }
+            );
+          }}
         />
       ))}
       {!current && (

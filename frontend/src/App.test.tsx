@@ -20,7 +20,8 @@ vi.mock('./api/follows', () => ({
   updateFollow: vi.fn(async () => undefined),
 }));
 
-vi.mock('./api/interests', () => ({
+vi.mock('./api/interests', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api/interests')>()),
   loadInterestCatalog: vi.fn(async () => []),
   loadInterestSelection: async () => [],
   saveInterestSelection: async () => [],
@@ -2049,6 +2050,87 @@ describe('community posts', () => {
     expect(feed.queryByText(matched.textContent)).toBeNull();
   });
 
+  it('publishes selected catalog tags and explains a recommended member post', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    const food = {
+      id: 'a739afdb-8ed8-4814-a925-278e88c90855',
+      name: 'Food Access',
+    };
+    const outdoors = {
+      id: '75ae3610-ac80-4a9b-b393-6f57217f0737',
+      name: 'Environment & Outdoors',
+    };
+    vi.mocked(loadInterestCatalog).mockResolvedValueOnce([food, outdoors]);
+    const matched = discoveryPost({
+      ...existing,
+      interestTags: [food],
+      recommendationReasons: [
+        {
+          type: 'MATCHED_POST_INTEREST',
+          interestId: food.id,
+          interestName: food.name,
+        },
+      ],
+    });
+    const published = { ...created, interestTags: [outdoors] };
+    let posted = false;
+    vi.mocked(fetch).mockImplementation(async (url, options) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === globalOpportunityPath) return json(emptyOpportunities);
+      if (url === homeFeedPath)
+        return json({
+          ...emptyFeed,
+          items: posted ? [discoveryPost(published), matched] : [matched],
+        });
+      if (url === '/api/posts' && options?.method === 'POST') {
+        posted = true;
+        return json(published, 201);
+      }
+      throw new Error('Unexpected request');
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    const match = within(
+      (await screen.findByText(matched.textContent)).closest('article')!,
+    );
+    expect(
+      match.getByText('Tagged with Food Access, one of your interests'),
+    ).toBeTruthy();
+    expect(
+      match.getByRole('list', { name: 'Post interest tags' }).textContent,
+    ).toBe(food.name);
+    expect(match.getByRole('button', { name: 'Follow' })).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: /Share a little good/ }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Add interest tags' }));
+    await user.click(await screen.findByRole('checkbox', { name: food.name }));
+    await user.click(screen.getByRole('checkbox', { name: outdoors.name }));
+    await user.click(screen.getByRole('checkbox', { name: food.name }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Write a post' }),
+      created.textContent,
+    );
+    await user.click(screen.getByRole('button', { name: 'Post' }));
+    const card = within(
+      (await screen.findByText(created.textContent)).closest('article')!,
+    );
+    expect(
+      card.getByRole('list', { name: 'Post interest tags' }).textContent,
+    ).toBe(outdoors.name);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/posts',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          textContent: created.textContent,
+          interestIds: [outdoors.id],
+        }),
+      }),
+    );
+  });
+
   it('uses feed follow status and keeps recommended posts visible when a follow succeeds or fails', async () => {
     restore();
     window.history.replaceState(null, '', '/home');
@@ -3216,6 +3298,60 @@ describe('shared post pages and author actions', () => {
     expect(writeText).toHaveBeenCalledWith(
       new URL(postRoute, window.location.origin).href,
     );
+  });
+
+  it('preselects existing post tags and refreshes the feed after clearing them', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    const food = {
+      id: 'a739afdb-8ed8-4814-a925-278e88c90855',
+      name: 'Food Access',
+    };
+    vi.mocked(loadInterestCatalog).mockResolvedValue([food]);
+    let cleared = false;
+    vi.mocked(fetch).mockImplementation(async (url, options) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === globalOpportunityPath) return json(emptyOpportunities);
+      if (url === postApi && options?.method === 'PATCH') {
+        cleared = true;
+        return json({ ...original, interestTags: [] });
+      }
+      if (url === homeFeedPath)
+        return json({
+          ...emptyFeed,
+          items: [
+            discoveryPost({
+              ...original,
+              interestTags: cleared ? [] : [food],
+            }),
+          ],
+        });
+      throw new Error('Unexpected request');
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Post interest tags' });
+    const edit = await options('Edit content');
+    await userEvent.click(
+      edit.getByRole('button', { name: 'Interest tags (1 selected)' }),
+    );
+    const checkbox = await edit.findByRole<HTMLInputElement>('checkbox', {
+      name: food.name,
+    });
+    expect(checkbox.checked).toBe(true);
+    await userEvent.click(checkbox);
+    await userEvent.click(edit.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText(original.textContent);
+    expect(
+      screen.queryByRole('list', { name: 'Post interest tags' }),
+    ).toBeNull();
+    expect(fetch).toHaveBeenCalledWith(
+      postApi,
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ interestIds: [] }),
+      }),
+    );
+    expect(fetch).toHaveBeenLastCalledWith(homeFeedPath, expect.anything());
   });
 
   it('edits exact text, disables blank text for text-only posts, and confirms deletion', async () => {

@@ -140,7 +140,8 @@ class SocialPersistenceIT {
                             "V007__create_interests.sql",
                             "V008__unified_social_feed_index.sql",
                             "V009__global_opportunities_index.sql",
-                            "V010__create_follows.sql"))
+                            "V010__create_follows.sql",
+                            "V011__create_post_interests.sql"))
                 s.execute(Files.readString(Path.of("db/migrations", migration)));
             assertThat(jdbc.queryForList("SELECT * FROM public.users")).isEqualTo(before);
         }
@@ -971,6 +972,123 @@ class SocialPersistenceIT {
         assertThat(reasons.size()).isEqualTo(2);
         assertThat(reasons.get(0).path("type").asString()).isEqualTo("FOLLOWED_AUTHOR");
         assertThat(reasons.get(1).path("type").asString()).isEqualTo("MATCHED_INTEREST");
+    }
+
+    @Test
+    void postTagsPersistAndMatchTheFeedWithoutDuplicatingOrganizationPosts() throws Exception {
+        UUID food = UUID.fromString("a739afdb-8ed8-4814-a925-278e88c90855");
+        UUID outdoors = UUID.fromString("75ae3610-ac80-4a9b-b393-6f57217f0737");
+        UUID org = organization("Tagged organization");
+        manager(other, org, "OWNER");
+        jdbc.update(
+                "INSERT INTO public.user_interests VALUES (?, ?), (?, ?)",
+                user,
+                food,
+                user,
+                outdoors);
+        jdbc.update("INSERT INTO public.organization_interests VALUES (?, ?)", org, food);
+
+        var personalResult =
+                mvc.perform(
+                                post("/api/posts")
+                                        .header("Authorization", "Bearer second")
+                                        .contentType("application/json")
+                                        .content(
+                                                """
+                                        {"textContent":"Volunteer update","interestIds":["%s","%s","%s"]}
+                                        """
+                                                        .formatted(food, outdoors, outdoors)))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.interestTags.length()").value(2))
+                        .andReturn();
+        var personal =
+                UUID.fromString(
+                        json.readTree(personalResult.getResponse().getContentAsString())
+                                .path("id")
+                                .asString());
+        var organizationResult =
+                mvc.perform(
+                                multipart("/api/organizations/me/posts")
+                                        .file(ValidatedImageTest.file("png"))
+                                        .param("interestIds", outdoors.toString())
+                                        .header("Authorization", "Bearer second"))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.interestTags[0].id").value(outdoors.toString()))
+                        .andReturn();
+        var imagePost =
+                UUID.fromString(
+                        json.readTree(organizationResult.getResponse().getContentAsString())
+                                .path("id")
+                                .asString());
+        var general = create("General");
+        jdbc.update(
+                "UPDATE public.posts SET created_at = NOW() + INTERVAL '1 day' WHERE id = ?",
+                general.id());
+
+        var ranked = discovery("first", "sort=recommended");
+        assertThat(feedIds(ranked).subList(0, 2))
+                .containsExactlyInAnyOrder(personal.toString(), imagePost.toString());
+        assertThat(feedIds(ranked).get(2)).isEqualTo(general.id().toString());
+        var tagged =
+                discovery(
+                        "first", "following=not-following&recommendedOnly=true&authorType=member");
+        assertThat(feedIds(tagged)).containsExactly(personal.toString());
+        var reason = tagged.path("items").get(0).path("recommendationReasons").get(0);
+        assertThat(reason.path("type").asString()).isEqualTo("MATCHED_POST_INTEREST");
+        assertThat(reason.path("interestId").asString()).isEqualTo(outdoors.toString());
+
+        var filtered =
+                discovery("first", "authorType=organization&interestIds=" + food + "," + outdoors);
+        assertThat(feedIds(filtered)).containsExactly(imagePost.toString());
+        assertThat(
+                        filtered.path("items")
+                                .get(0)
+                                .path("recommendationReasons")
+                                .get(0)
+                                .path("interestId")
+                                .asString())
+                .isEqualTo(outdoors.toString());
+        assertThat(feedIds(discovery("first", "interestIds=" + food)))
+                .containsExactlyInAnyOrder(personal.toString(), imagePost.toString());
+
+        assertThat(social.patch(h("second"), personal, true, "New text").interestTags()).hasSize(2);
+        String clear = json.writeValueAsString(Map.of("interestIds", List.of()));
+        mvc.perform(
+                        patch(path(personal))
+                                .header("Authorization", "Bearer first")
+                                .contentType("application/json")
+                                .content(clear))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        patch(path(personal))
+                                .header("Authorization", "Bearer second")
+                                .contentType("application/json")
+                                .content(clear))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.textContent").value("New text"))
+                .andExpect(jsonPath("$.interestTags").isEmpty());
+        assertThat(feedIds(discovery("first", "interestIds=" + food)))
+                .containsExactly(imagePost.toString());
+
+        mvc.perform(
+                        patch(path(imagePost))
+                                .header("Authorization", "Bearer second")
+                                .contentType("application/json")
+                                .content(
+                                        """
+                                {"interestIds":["%s"]}
+                                """
+                                                .formatted(UUID.randomUUID())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("UNKNOWN_INTEREST"));
+        assertThat(social.get(h("second"), imagePost).interestTags()).hasSize(1);
+        social.delete(h("second"), imagePost);
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT count(*) FROM public.post_interests WHERE post_id = ?",
+                                Integer.class,
+                                imagePost))
+                .isZero();
     }
 
     private JsonNode discovery(String token, String query) throws Exception {

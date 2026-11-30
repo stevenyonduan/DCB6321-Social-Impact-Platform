@@ -87,7 +87,7 @@ public class Post {
         touch(now);
     }
 
-    private void touch(Instant now) {
+    void touch(Instant now) {
         now = now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         updatedAt = now.isAfter(updatedAt) ? now : updatedAt.plusNanos(1000);
     }

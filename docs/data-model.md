@@ -30,6 +30,11 @@ reverse target/follower indexes cover incoming lookups. RLS is enabled, PUBLIC/a
 privileges are revoked, and no browser policies are added. These relationships do not alter
 membership, interests, management roles or the original ER diagram. See [follows](../backend/FOLLOWS.md).
 
+[V011](../backend/db/migrations/V011__create_post_interests.sql) adds a backend-only
+`post_interests(post_id, interest_id)` junction. Its composite key prevents duplicate tags and
+the reverse index supports interest lookups. Deleting a post cascades to its tags. Catalog IDs
+remain protected by a foreign key. RLS is enabled and browser roles have no grants.
+
 ![SIP relational database ER diagram showing the 13 tables, primary and foreign keys, and relationships](design/assets/relational-database-erd.jpeg)
 
 [Open the full-resolution diagram](design/assets/relational-database-erd.jpeg).
