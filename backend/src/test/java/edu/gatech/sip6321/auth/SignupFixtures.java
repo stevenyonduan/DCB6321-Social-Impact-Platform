@@ -14,8 +14,8 @@ final class SignupFixtures {
     static final String PASSWORD = "test-password-never-log";
     static final SignupRequest REQUEST = new SignupRequest(EMAIL, PASSWORD, "Jane", "Doe");
 
-    static SupabaseAuthClient.VerifiedSignup identity() {
-        return new SupabaseAuthClient.VerifiedSignup(
+    static SupabaseAuthClient.VerifiedSession identity() {
+        return new SupabaseAuthClient.VerifiedSession(
                 ID,
                 EMAIL,
                 new SupabaseAuthClient.Session(
@@ -24,6 +24,17 @@ final class SignupFixtures {
                         "bearer",
                         3600,
                         Instant.now().getEpochSecond() + 3600));
+    }
+
+    static SupabaseAuthClient.VerifiedLogin provisioningIdentity() {
+        return new SupabaseAuthClient.VerifiedLogin(
+                ID,
+                EMAIL,
+                identity().session(),
+                Instant.parse("2026-11-29T00:00:00Z"),
+                true,
+                "Jane",
+                "Doe");
     }
 
     static User account() {

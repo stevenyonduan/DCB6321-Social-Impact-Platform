@@ -1,5 +1,26 @@
 # Account login
 
+> **Current SCRUM-31 contract:** [Email verification and deferred provisioning](EMAIL_VERIFICATION.md)
+> supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
+> descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification
+> and resend use dedicated endpoints. Confirmed eligible users provision on password login.
+> Protected requests require authoritative confirmation plus an application profile.
+> Existing permissions remain intact. Earlier implementation and verification records are historical.
+
+## Current login contract
+
+The two-field request and 200 user/session response remain. Authenticated Supabase user lookup
+now also requires a nonanonymous, confirmed email identity. Existing profiles are reused only
+when their canonical UUID/email match. New missing profiles are provisioned as STANDARD only
+for eligible email/password identities at/after the explicitly approved
+SIP_EMAIL_VERIFICATION_ROLLOUT_AT, with validated profile names. Missing cutoff disables that
+path; historical Auth-only identities still require support. Provisioning retries never delete Auth.
+Login errors remain generic for unconfirmed credentials; verification is available from the UI.
+See [eligibility, transactions and configuration](EMAIL_VERIFICATION.md).
+
+## Historical implementation record — superseded by SCRUM-31
+
+
 `POST /api/auth/login` is enabled alongside [signup](SIGNUP.md) by `SIP_AUTH_ENABLED=true`
 with a database-capable profile. No new migration, dependency, Render variable, CORS policy,
 or Spring Security configuration is required. The authenticated profile endpoint is now documented

@@ -1,5 +1,13 @@
 # API and interfaces — Detailed Design Document requirements
 
+> **Current SCRUM-31 contract:** [Email verification and deferred provisioning](../backend/EMAIL_VERIFICATION.md)
+> supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
+> descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification
+> and resend use dedicated endpoints. Confirmed eligible users provision on password login.
+> Protected requests require authoritative confirmation plus an application profile.
+> Existing permissions remain intact. Earlier implementation and verification records are historical.
+
+
 ## Persistent member and organization follows
 
 All six endpoints require a verified Supabase Bearer token and a persisted application account.

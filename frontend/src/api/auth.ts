@@ -29,6 +29,12 @@ export type AuthResult = {
   };
 };
 
+export type SignupPendingResult = { status: 'VERIFICATION_REQUIRED' };
+export type EmailVerificationResult = { status: 'EMAIL_VERIFIED' };
+export type ResendVerificationResult = {
+  status: 'VERIFICATION_REQUEST_ACCEPTED';
+};
+
 export type Credentials = { email: string; password: string };
 export type Signup = Credentials & { firstName: string; lastName: string };
 
@@ -42,9 +48,11 @@ const messages: Record<string, string> = {
   ACCOUNT_PROVISIONING_FAILED:
     'Your account setup could not finish. Contact support before signing up again.',
   ACCOUNT_PROVISIONING_REQUIRED:
-    'Your account setup needs attention. Please contact support.',
+    'Your account setup needs attention. If your email is verified, try logging in again or contact support.',
   ACCOUNT_UNAVAILABLE:
     'Your profile is temporarily unavailable. Please try again.',
+  VERIFICATION_INVALID: 'The verification code is invalid or expired.',
+  EMAIL_NOT_VERIFIED: 'Verify your email before logging in.',
   UNAUTHORIZED: 'Your session has expired. Please log in again.',
 };
 
@@ -133,6 +141,8 @@ export async function request<T>(
 ): Promise<T> {
   try {
     const response = await apiFetch(path, init, signal);
+    if (signal?.aborted)
+      throw new DOMException('Request cancelled', 'AbortError');
     let body: unknown;
     if (response.status !== 204) {
       const contentType = response.headers
@@ -164,6 +174,16 @@ export async function request<T>(
 }
 
 export function authenticate(
+  mode: 'login',
+  input: Credentials,
+  signal?: AbortSignal,
+): Promise<AuthResult>;
+export function authenticate(
+  mode: 'signup',
+  input: Signup,
+  signal?: AbortSignal,
+): Promise<SignupPendingResult>;
+export function authenticate(
   mode: 'login' | 'signup',
   input: Signup | Credentials,
   signal?: AbortSignal,
@@ -188,7 +208,11 @@ export function authenticate(
       },
       body: JSON.stringify(body),
     },
-    authResult,
+    mode === 'signup'
+      ? (value: unknown): value is AuthResult | SignupPendingResult =>
+          statusResult(value, 'VERIFICATION_REQUIRED')
+      : (value: unknown): value is AuthResult | SignupPendingResult =>
+          authResult(value),
     signal,
   );
 }
@@ -228,6 +252,49 @@ export async function updateProfile(
       body,
     },
     isProfile,
+    signal,
+  );
+}
+
+function statusResult<S extends string>(
+  value: unknown,
+  status: S,
+): value is { status: S } {
+  return (
+    object(value) && Object.keys(value).length === 1 && value.status === status
+  );
+}
+
+export function verifyEmail(email: string, code: string, signal?: AbortSignal) {
+  return request(
+    '/auth/verify-email',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ email, code }),
+    },
+    (value: unknown): value is EmailVerificationResult =>
+      statusResult(value, 'EMAIL_VERIFIED'),
+    signal,
+  );
+}
+
+export function resendVerification(email: string, signal?: AbortSignal) {
+  return request(
+    '/auth/resend-verification',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ email }),
+    },
+    (value: unknown): value is ResendVerificationResult =>
+      statusResult(value, 'VERIFICATION_REQUEST_ACCEPTED'),
     signal,
   );
 }

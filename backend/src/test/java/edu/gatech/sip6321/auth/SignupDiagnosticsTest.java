@@ -18,15 +18,14 @@ import org.springframework.transaction.CannotCreateTransactionException;
 
 @ExtendWith(OutputCaptureExtension.class)
 class SignupDiagnosticsTest {
-    private final SupabaseAuthClient auth = mock(SupabaseAuthClient.class);
     private final UserService users = mock(UserService.class);
-    private final SignupService service = new SignupService(auth, users);
+    private final AccountProvisioning service = new AccountProvisioning(users);
     private static final Pattern ID_PATTERN = Pattern.compile("correlationId=([0-9a-f-]{36})");
 
     @Test
     void logsBothInitializationFailuresWithSameCorrelationAndNoSensitiveDetails(
             CapturedOutput output) {
-        when(auth.signup(REQUEST)).thenReturn(identity());
+
         String privateMessage =
                 PASSWORD
                         + " access-never-log refresh-never-log sb_publishable_private"
@@ -52,11 +51,11 @@ class SignupDiagnosticsTest {
                         });
         when(users.getById(ID)).thenThrow(failure);
 
-        assertThatThrownBy(() -> service.signup(REQUEST))
-                .isInstanceOf(SignupFailure.class)
+        assertThatThrownBy(() -> service.create(provisioningIdentity()))
+                .isInstanceOf(LoginFailure.class)
                 .hasNoCause()
                 .extracting("code")
-                .isEqualTo("ACCOUNT_PROVISIONING_FAILED");
+                .isEqualTo("ACCOUNT_UNAVAILABLE");
         String log = output.getAll();
         assertThat(log)
                 .contains(
@@ -81,22 +80,21 @@ class SignupDiagnosticsTest {
                         "Jane",
                         "Doe",
                         "Caused by:");
-        verify(auth).signup(REQUEST);
+
         verify(users).createStandardAccount(ID, EMAIL, "Jane", "Doe");
         verify(users).getById(ID);
-        verifyNoMoreInteractions(users, auth);
+        verifyNoMoreInteractions(users);
     }
 
     @Test
     void successfulRetryLogsLookupAndSecondCreateWithoutChangingCallOrder(CapturedOutput output) {
-        when(auth.signup(REQUEST)).thenReturn(identity());
+
         when(users.createStandardAccount(ID, EMAIL, "Jane", "Doe"))
                 .thenThrow(new CannotCreateTransactionException("do-not-log"))
                 .thenReturn(account());
         when(users.getById(ID)).thenThrow(new AccountNotFoundException());
-        assertThat(service.signup(REQUEST).user().id()).isEqualTo(ID);
-        var order = inOrder(auth, users);
-        order.verify(auth).signup(REQUEST);
+        assertThat(service.create(provisioningIdentity()).getId()).isEqualTo(ID);
+        var order = inOrder(users);
         order.verify(users).createStandardAccount(ID, EMAIL, "Jane", "Doe");
         order.verify(users).getById(ID);
         order.verify(users).createStandardAccount(ID, EMAIL, "Jane", "Doe");
@@ -112,12 +110,11 @@ class SignupDiagnosticsTest {
     }
 
     @Test
-    void separateSignupsGetDifferentServerIdsAndAuthFailuresDoNotTouchDatabase(
-            CapturedOutput output) {
-        when(auth.signup(REQUEST)).thenReturn(identity());
+    void separateProvisioningAttemptsGetDifferentServerCorrelationIds(CapturedOutput output) {
+
         when(users.createStandardAccount(ID, EMAIL, "Jane", "Doe")).thenReturn(account());
-        service.signup(REQUEST);
-        service.signup(REQUEST);
+        service.create(provisioningIdentity());
+        service.create(provisioningIdentity());
         assertThat(
                         ID_PATTERN
                                 .matcher(output.getAll())
@@ -125,12 +122,5 @@ class SignupDiagnosticsTest {
                                 .map(match -> match.group(1))
                                 .distinct())
                 .hasSize(2);
-        reset(auth, users);
-        when(auth.signup(REQUEST)).thenThrow(SignupFailure.unavailable());
-        assertThatThrownBy(() -> service.signup(REQUEST))
-                .isInstanceOf(SignupFailure.class)
-                .extracting("code")
-                .isEqualTo("AUTH_UNAVAILABLE");
-        verifyNoInteractions(users);
     }
 }

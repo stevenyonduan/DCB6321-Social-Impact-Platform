@@ -1,5 +1,13 @@
 # Security and privacy
 
+> **Current SCRUM-31 contract:** [Email verification and deferred provisioning](../backend/EMAIL_VERIFICATION.md)
+> supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
+> descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification
+> and resend use dedicated endpoints. Confirmed eligible users provision on password login.
+> Protected requests require authoritative confirmation plus an application profile.
+> Existing permissions remain intact. Earlier implementation and verification records are historical.
+
+
 ## Persistent follows
 
 [Follows](../backend/FOLLOWS.md) reuse ProfileService's Supabase verification and persisted account
@@ -57,7 +65,7 @@ The backend-only audit table has RLS and no browser grants. See the guide for re
 inference, replica/restart throttle limits, required notification and incorrect-addition recovery.
 No general user directory, Auth-user creation, or external messaging is added.
 
-## Approved signup decision
+## Historical signup decision — superseded by SCRUM-31
 
 The project owner subsequently approved a single-step backend signup with Supabase email
 confirmation disabled. Signup validates the returned bearer session through Supabase's authenticated

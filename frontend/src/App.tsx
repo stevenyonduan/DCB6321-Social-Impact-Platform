@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Header, Footer } from './components/Shell';
 import { Landing } from './pages/Landing';
+import { EmailVerificationForm } from './components/EmailVerificationForm';
 import { Account } from './pages/Account';
 import { ProfilePage } from './pages/Profile';
 import { OrganizationPage } from './pages/Organization';
@@ -49,6 +50,7 @@ const pageTitles: Record<
   landing: 'Making Service Social',
   login: 'Welcome back',
   signup: 'Join the community',
+  'verify-email': 'Verify your email',
   home: 'Your community',
   events: 'My Events',
   profile: 'Profile',
@@ -61,7 +63,7 @@ function pageAfterSignIn() {
   return isPostPage(route) || isMemberPage(route) ? route : undefined;
 }
 
-function accountPath(mode: 'login' | 'signup', page: string) {
+function accountPath(mode: 'login' | 'signup' | 'verify-email', page: string) {
   return `/${mode}?${new URLSearchParams({ next: `/${page}` })}`;
 }
 
@@ -80,7 +82,7 @@ export default function App() {
   const returnPage =
     isPostPage(page) || isMemberPage(page)
       ? page
-      : page === 'login' || page === 'signup'
+      : page === 'login' || page === 'signup' || page === 'verify-email'
         ? pageAfterSignIn()
         : undefined;
 
@@ -112,7 +114,8 @@ export default function App() {
 
   function navigate(next: Page) {
     const path =
-      (next === 'login' || next === 'signup') && returnPage
+      (next === 'login' || next === 'signup' || next === 'verify-email') &&
+      returnPage
         ? accountPath(next, returnPage)
         : next === 'landing'
           ? '/'
@@ -140,6 +143,7 @@ export default function App() {
             {state.message}
           </p>
         )}
+        {visiblePage === 'verify-email' && <EmailVerificationForm />}
         {(visiblePage === 'login' || visiblePage === 'signup') &&
           state.status !== 'signing-out' && (
             <Account
@@ -147,7 +151,7 @@ export default function App() {
               mode={visiblePage}
               onEnter={async (input, signal) => {
                 await signIn(visiblePage, input, signal);
-                if (!signal.aborted)
+                if (!signal.aborted && visiblePage === 'login')
                   navigate(
                     returnPage ??
                       (isOrganizationPage(page) ||
