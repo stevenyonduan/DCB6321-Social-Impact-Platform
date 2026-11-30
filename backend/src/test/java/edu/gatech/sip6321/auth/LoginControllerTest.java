@@ -28,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 class LoginControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @MockitoBean VerificationService verification;
     @MockitoBean SignupService signup;
     @MockitoBean LoginService login;
 

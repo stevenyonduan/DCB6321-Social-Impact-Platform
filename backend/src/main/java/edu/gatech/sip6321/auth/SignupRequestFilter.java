@@ -24,7 +24,9 @@ public class SignupRequestFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         return !path.equals(request.getContextPath() + "/api/auth/signup")
-                && !path.equals(request.getContextPath() + "/api/auth/login");
+                && !path.equals(request.getContextPath() + "/api/auth/login")
+                && !path.equals(request.getContextPath() + "/api/auth/verify-email")
+                && !path.equals(request.getContextPath() + "/api/auth/resend-verification");
     }
 
     @Override

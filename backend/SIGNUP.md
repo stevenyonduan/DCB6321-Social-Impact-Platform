@@ -1,5 +1,24 @@
 # Standard account signup
 
+> **Current SCRUM-31 contract:** [Email verification and deferred provisioning](EMAIL_VERIFICATION.md)
+> supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
+> descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification
+> and resend use dedicated endpoints. Confirmed eligible users provision on password login.
+> Protected requests require authoritative confirmation plus an application profile.
+> Existing permissions remain intact. Earlier implementation and verification records are historical.
+
+## Current signup contract
+
+POST /api/auth/signup retains the four-field request and validation documented below, but now
+returns **202 Accepted** with only `{"status":"VERIFICATION_REQUIRED"}` and no-store. It never
+writes public.users or returns a profile/session. Recognized duplicate errors are obscured as the
+same pending response. Immediate-session signup fails closed. Confirm email must be **ON**.
+Use POST /api/auth/verify-email and POST /api/auth/resend-verification, then password login.
+See [the complete current contract](EMAIL_VERIFICATION.md) for setup, limits and recovery.
+
+## Historical implementation record — superseded by SCRUM-31
+
+
 > Current contract: [Organization management](ORGANIZATION_MANAGEMENT.md) supersedes the historical
 > global ORGANIZATION-role permissions and organization-signup limitations below. Everyone retains
 > volunteer capabilities; persisted organization-specific OWNER/ADMIN roles authorize management.

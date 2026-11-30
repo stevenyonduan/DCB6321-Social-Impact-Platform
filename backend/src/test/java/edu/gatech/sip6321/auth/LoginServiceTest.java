@@ -120,4 +120,87 @@ class LoginServiceTest {
         verify(users).getById(ID);
         verifyNoMoreInteractions(users);
     }
+
+    @Test
+    void eligibleConfirmedIdentityIsProvisionedOnceAndExistingProfileIsReused() {
+        when(auth.login(request)).thenReturn(provisioningIdentity());
+        when(users.getById(ID)).thenThrow(new AccountNotFoundException()).thenReturn(account());
+        when(users.createStandardAccount(ID, EMAIL, "Jane", "Doe")).thenReturn(account());
+        var enabled =
+                new LoginService(auth, users, java.time.Instant.parse("2026-11-28T00:00:00Z"));
+        assertThat(enabled.login(request).user().id()).isEqualTo(ID);
+        assertThat(enabled.login(request).user().id()).isEqualTo(ID);
+        verify(users).createStandardAccount(ID, EMAIL, "Jane", "Doe");
+    }
+
+    @Test
+    void historicalUnsupportedOrInvalidMetadataCannotProvision() {
+        var valid = provisioningIdentity();
+        when(users.getById(ID)).thenThrow(new AccountNotFoundException());
+        var enabled =
+                new LoginService(auth, users, java.time.Instant.parse("2026-11-28T00:00:00Z"));
+        for (var identity :
+                new SupabaseAuthClient.VerifiedLogin[] {
+                    new SupabaseAuthClient.VerifiedLogin(
+                            ID,
+                            EMAIL,
+                            valid.session(),
+                            java.time.Instant.EPOCH,
+                            true,
+                            "Jane",
+                            "Doe"),
+                    new SupabaseAuthClient.VerifiedLogin(
+                            ID, EMAIL, valid.session(), null, true, "Jane", "Doe"),
+                    new SupabaseAuthClient.VerifiedLogin(
+                            ID, EMAIL, valid.session(), valid.createdAt(), false, "Jane", "Doe"),
+                    new SupabaseAuthClient.VerifiedLogin(
+                            ID, EMAIL, valid.session(), valid.createdAt(), true, null, "Doe"),
+                    new SupabaseAuthClient.VerifiedLogin(
+                            ID, EMAIL, valid.session(), valid.createdAt(), true, " ", "Doe"),
+                    new SupabaseAuthClient.VerifiedLogin(
+                            ID,
+                            EMAIL,
+                            valid.session(),
+                            valid.createdAt(),
+                            true,
+                            "x".repeat(101),
+                            "Doe"),
+                    new SupabaseAuthClient.VerifiedLogin(
+                            ID, EMAIL, valid.session(), valid.createdAt(), true, "bad\u0000", "Doe")
+                }) {
+            when(auth.login(request)).thenReturn(identity);
+            assertThatThrownBy(() -> enabled.login(request))
+                    .isInstanceOf(LoginFailure.class)
+                    .extracting("code")
+                    .isEqualTo("ACCOUNT_PROVISIONING_REQUIRED");
+        }
+        verify(users, never()).createStandardAccount(any(), any(), any(), any());
+    }
+
+    @Test
+    void existingOwnerAndAdminRetainTheirProfileAndPrivileges() {
+        authenticated();
+        var existing = account();
+        when(existing.getFirstName()).thenReturn("Edited name");
+        when(users.getById(ID)).thenReturn(existing);
+        for (var role : edu.gatech.sip6321.account.OrganizationRole.values()) {
+            when(existing.getOrganizationRole()).thenReturn(role);
+            assertThat(service.login(request).user().firstName()).isEqualTo("Edited name");
+            assertThat(existing.getOrganizationRole()).isEqualTo(role);
+        }
+        verify(users, never()).createStandardAccount(any(), any(), any(), any());
+    }
+
+    @Test
+    void conflictingCanonicalEmailFailsClosed() {
+        authenticated();
+        var existing = account();
+        when(existing.getEmail()).thenReturn("other@example.test");
+        when(users.getById(ID)).thenReturn(existing);
+        assertThatThrownBy(() -> service.login(request))
+                .isInstanceOf(LoginFailure.class)
+                .extracting("code")
+                .isEqualTo("ACCOUNT_PROVISIONING_REQUIRED");
+        verify(users, never()).createStandardAccount(any(), any(), any(), any());
+    }
 }

@@ -22,24 +22,20 @@ will not simulate success. Automated tests use mocks and need no environment fil
 
 ## Account walkthrough
 
-1. Choose **Join SOW** or **Log in**. Signup sends email, password, first name, and last
-   name to Spring; all new accounts are STANDARD. Use a fresh development test account
-   for signup. It creates a real account, and the current backend contract requires
-   email confirmation to be disabled in that development project.
-2. Spring verifies the Supabase identity and persists/reads the application account.
-   The frontend adopts the returned session through the Supabase browser client and
-   fetches `/api/users/me` before showing the homepage with the profile's first name.
-3. Sessions persist across refreshes through [Supabase's standard localStorage session](https://supabase.com/docs/reference/javascript/auth)
-   lifecycle. The client handles refresh while the app is open and restores sessions
-   on reload. Tokens are accessible to JavaScript; never log or share browser storage.
-   Passwords are never stored in the application's browser storage.
-4. Invalid credentials stay on the form with a safe error. Profile outages offer retry;
-   missing profiles direct users to support. Invalid/expired sessions return to login.
-   Failed signup is never automatically retried, because the account may already exist.
-5. **Log out** clears the current browser's private UI and requests current-session
-   [sign-out with Supabase](https://supabase.com/docs/reference/javascript/auth-signout). If remote sign-out fails, this browser still forgets its
-   session and reports the failure. Existing access tokens may remain valid until expiry.
-   Other devices are not signed out.
+1. Follow [SCRUM-31 configuration and rollout requirements](../backend/EMAIL_VERIFICATION.md).
+   Confirm email must be ON; template/SMTP and approved rollout cutoff must be reviewed.
+2. Choose **Join SOW**, enter names/email/password. Pending signup shows verification, clears the
+   password, creates no application profile and adopts no session. Accepted does not prove delivery
+   or whether the email is registered. Check the inbox/spam folder in the authorized test environment.
+3. Enter the code in the single labeled input. Resend has a 60-second UX cooldown and provider limits.
+   /verify-email can also be opened on another device or after reload; enter email and code there.
+4. Verification success says to log in; it does not authenticate or create a profile. Use the password
+   login form. Eligible confirmed users provision once; existing accounts keep their data/permissions.
+5. Only login adopts the session and loads /api/users/me before protected UI. Existing persistence,
+   refresh, expiration, cancellation and current-session logout remain. Passwords/codes are never
+   persisted or included in URLs. Generic login errors offer verification access to everyone.
+6. A setup failure after confirmation can be retried by logging in; historical Auth-only accounts
+   or invalid metadata need support. Never repeat signup or delete Auth as compensation.
 
 ## Content boundary and verification
 

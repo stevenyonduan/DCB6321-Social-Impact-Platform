@@ -44,7 +44,7 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
     }
 
     @Override
-    public VerifiedSignup signup(SignupRequest request) {
+    public SignupPendingResponse signup(SignupRequest request) {
         var body =
                 Map.of(
                         "email",
@@ -53,16 +53,29 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
                         request.password(),
                         "data",
                         Map.of("first_name", request.firstName(), "last_name", request.lastName()));
-        JsonNode signup =
-                exchange(
-                        builder("/auth/v1/signup")
-                                .header("Content-Type", "application/json")
-                                .POST(
-                                        HttpRequest.BodyPublishers.ofString(
-                                                json.writeValueAsString(body)))
-                                .build(),
-                        true);
-        return verifySession(signup);
+        JsonNode signup;
+        try {
+            signup =
+                    exchange(
+                            builder("/auth/v1/signup")
+                                    .header("Content-Type", "application/json")
+                                    .POST(
+                                            HttpRequest.BodyPublishers.ofString(
+                                                    json.writeValueAsString(body)))
+                                    .build(),
+                            true);
+        } catch (SignupFailure failure) {
+            if ("SIGNUP_CONFLICT".equals(failure.code())) return SignupPendingResponse.pending();
+            throw failure;
+        }
+        // A confirmation-enabled signup is user-only. Never trust its UUID for provisioning.
+        if (signup.hasNonNull("access_token")
+                || signup.hasNonNull("refresh_token")
+                || signup.hasNonNull("session")) throw SignupFailure.upstream();
+        JsonNode user = signup.has("user") ? signup.path("user") : signup;
+        identityId(user);
+        identityEmail(user);
+        return SignupPendingResponse.pending();
     }
 
     @Override
@@ -84,7 +97,16 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
                             false,
                             true);
             var verified = verifySession(session);
-            return new VerifiedLogin(verified.id(), verified.email(), verified.session());
+            var identity = verified.identity();
+            JsonNode user = verified.user();
+            return new VerifiedLogin(
+                    identity.id(),
+                    identity.email(),
+                    identity.session(),
+                    optionalInstant(user, "created_at"),
+                    emailPassword(user),
+                    metadataName(user, "first_name"),
+                    metadataName(user, "last_name"));
         } catch (SignupFailure failure) {
             throw LoginFailure.fromAuth(failure);
         }
@@ -102,16 +124,17 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
                             false,
                             false,
                             true);
-            if (user.path("is_anonymous").asBoolean(false)) {
+            if (!confirmed(user)) {
                 throw ProfileFailure.unauthorized();
             }
+            identityEmail(user);
             return identityId(user);
         } catch (SignupFailure failure) {
             throw ProfileFailure.fromAuth(failure);
         }
     }
 
-    private VerifiedSignup verifySession(JsonNode signup) {
+    private ValidatedSession verifySession(JsonNode signup) {
         JsonNode user = signup.path("user");
         UUID id = identityId(user);
         String email = identityEmail(user);
@@ -134,11 +157,131 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
                         false);
         if (!id.equals(identityId(verified))
                 || !email.equals(identityEmail(verified))
-                || verified.path("is_anonymous").asBoolean(false)) {
+                || !confirmed(verified)) {
             throw SignupFailure.upstream();
         }
-        return new VerifiedSignup(
-                id, email, new Session(access, refresh, "bearer", expiresIn, expiresAt));
+        return new ValidatedSession(
+                new VerifiedSession(
+                        id, email, new Session(access, refresh, "bearer", expiresIn, expiresAt)),
+                verified);
+    }
+
+    private record ValidatedSession(VerifiedSession identity, JsonNode user) {
+        @Override
+        public String toString() {
+            return "ValidatedSession[redacted]";
+        }
+    }
+
+    @Override
+    public void verifyEmail(EmailVerificationRequest request) {
+        JsonNode response =
+                exchange(
+                        builder("/auth/v1/verify")
+                                .header("Content-Type", "application/json")
+                                .POST(
+                                        HttpRequest.BodyPublishers.ofString(
+                                                json.writeValueAsString(
+                                                        Map.of(
+                                                                "type",
+                                                                "signup",
+                                                                "email",
+                                                                request.email(),
+                                                                "token",
+                                                                request.code()))))
+                                .build(),
+                        false);
+        var verified = verifySession(response);
+        if (!verified.identity().email().equalsIgnoreCase(request.email()))
+            throw SignupFailure.upstream();
+        // The verification-only session is never persisted or returned. Revoke just this session.
+        revokeVerificationSession(verified.identity().session().accessToken());
+    }
+
+    private void revokeVerificationSession(String access) {
+        var pending =
+                http.sendAsync(
+                        builder("/auth/v1/logout?scope=local")
+                                .header("Authorization", "Bearer " + access)
+                                .POST(HttpRequest.BodyPublishers.noBody())
+                                .build(),
+                        info -> new LimitedBodySubscriber());
+        try {
+            var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            // Confirmation has already succeeded: revocation is best effort and must not
+            // make a consumed OTP look unsuccessful. No unrelated sessions are revoked.
+            if (response.statusCode() != 204 && response.statusCode() != 200) return;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException exception) {
+            // Do not retain/log provider output or verification credentials.
+        } finally {
+            pending.cancel(true);
+        }
+    }
+
+    @Override
+    public void resendVerification(ResendVerificationRequest request) {
+        JsonNode response =
+                exchange(
+                        builder("/auth/v1/resend")
+                                .header("Content-Type", "application/json")
+                                .POST(
+                                        HttpRequest.BodyPublishers.ofString(
+                                                json.writeValueAsString(
+                                                        Map.of(
+                                                                "type",
+                                                                "signup",
+                                                                "email",
+                                                                request.email()))))
+                                .build(),
+                        false);
+        // Email resend returns an empty object (SMS may include message_id). Reject sessions
+        // or unrelated response shapes rather than treating them as confirmation delivery.
+        for (String field : response.propertyNames()) {
+            if (!field.equals("message_id")) throw SignupFailure.upstream();
+        }
+        if (response.hasNonNull("message_id") && !response.path("message_id").isString())
+            throw SignupFailure.upstream();
+    }
+
+    private boolean confirmed(JsonNode user) {
+        return user.path("is_anonymous").isBoolean()
+                && !user.path("is_anonymous").asBoolean()
+                && optionalInstant(user, "email_confirmed_at") != null
+                && !optionalInstant(user, "email_confirmed_at").isAfter(Instant.now());
+    }
+
+    private Instant optionalInstant(JsonNode user, String field) {
+        if (!user.path(field).isString()) return null;
+        try {
+            return Instant.parse(user.path(field).asString());
+        } catch (java.time.format.DateTimeParseException exception) {
+            return null;
+        }
+    }
+
+    private String metadataName(JsonNode user, String name) {
+        JsonNode value = user.path("user_metadata").path(name);
+        return value.isString() ? value.asString() : null;
+    }
+
+    private boolean emailPassword(JsonNode user) {
+        JsonNode identities = user.path("identities");
+        JsonNode providers = user.path("app_metadata").path("providers");
+        if (!"email".equals(user.path("app_metadata").path("provider").asString(""))
+                || !providers.isArray()
+                || providers.size() != 1
+                || !"email".equals(providers.get(0).asString(""))
+                || !identities.isArray()
+                || identities.isEmpty()) return false;
+        for (JsonNode identity : identities) {
+            if (!"email".equals(identity.path("provider").asString(""))) return false;
+            if (identity.has("user_id")
+                    && !identity.path("user_id").asString("").equals(user.path("id").asString("")))
+                return false;
+        }
+        return true;
     }
 
     private HttpRequest.Builder builder(String path) {
@@ -196,6 +339,32 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
                                 .contains(errorCode)) {
                     throw LoginFailure.credentials();
                 }
+                if ((status == 400
+                                || status == 401
+                                || status == 403
+                                || status == 404
+                                || status == 422)
+                        && request.uri().getPath().equals("/auth/v1/verify")
+                        && Set.of(
+                                        "otp_expired",
+                                        "otp_disabled",
+                                        "invalid_credentials",
+                                        "validation_failed",
+                                        "email_not_confirmed")
+                                .contains(errorCode)) {
+                    throw new SignupFailure(
+                            400,
+                            "VERIFICATION_INVALID",
+                            "The verification code is invalid or expired.");
+                }
+                if ((status == 400 || status == 404 || status == 422)
+                        && request.uri().getPath().equals("/auth/v1/resend")
+                        && Set.of(
+                                        "user_not_found",
+                                        "email_not_found",
+                                        "email_already_confirmed",
+                                        "user_already_exists")
+                                .contains(errorCode)) return json.createObjectNode();
                 if (signup && (status == 400 || status == 422)) {
                     if (Set.of("user_already_exists", "email_exists").contains(errorCode)) {
                         throw SignupFailure.conflict();

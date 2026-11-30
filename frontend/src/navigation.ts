@@ -7,6 +7,7 @@ export type Page =
   | 'landing'
   | 'login'
   | 'signup'
+  | 'verify-email'
   | 'home'
   | 'events'
   | 'profile'
@@ -46,6 +47,7 @@ export function getPage(): Page {
   const path = window.location.pathname.replace(/\/$/, '');
   if (path === '/login') return 'login';
   if (path === '/signup') return 'signup';
+  if (path === '/verify-email') return 'verify-email';
   if (path === '/home') return 'home';
   if (path === '/events') return 'events';
   if (path === '/profile') return 'profile';

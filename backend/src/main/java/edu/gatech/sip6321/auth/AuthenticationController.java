@@ -14,10 +14,13 @@ public class AuthenticationController {
     private final SignupService signup;
 
     private final LoginService login;
+    private final VerificationService verification;
 
-    public AuthenticationController(SignupService signup, LoginService login) {
+    public AuthenticationController(
+            SignupService signup, LoginService login, VerificationService verification) {
         this.signup = signup;
         this.login = login;
+        this.verification = verification;
     }
 
     @PostMapping(
@@ -32,9 +35,31 @@ public class AuthenticationController {
             path = "/api/auth/signup",
             consumes = "application/json",
             produces = "application/json")
-    public ResponseEntity<SignupResponse> signup(@Valid @RequestBody SignupRequest request) {
-        return ResponseEntity.status(201)
+    public ResponseEntity<SignupPendingResponse> signup(@Valid @RequestBody SignupRequest request) {
+        return ResponseEntity.status(202)
                 .cacheControl(CacheControl.noStore())
                 .body(signup.signup(request));
+    }
+
+    @PostMapping(
+            path = "/api/auth/verify-email",
+            consumes = "application/json",
+            produces = "application/json")
+    public ResponseEntity<VerificationService.Result> verify(
+            @Valid @RequestBody EmailVerificationRequest request) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(verification.verify(request));
+    }
+
+    @PostMapping(
+            path = "/api/auth/resend-verification",
+            consumes = "application/json",
+            produces = "application/json")
+    public ResponseEntity<VerificationService.Result> resend(
+            @Valid @RequestBody ResendVerificationRequest request) {
+        return ResponseEntity.accepted()
+                .cacheControl(CacheControl.noStore())
+                .body(verification.resend(request));
     }
 }

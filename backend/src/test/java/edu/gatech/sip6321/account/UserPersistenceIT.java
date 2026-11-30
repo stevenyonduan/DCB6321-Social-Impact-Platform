@@ -7,9 +7,6 @@ import static org.mockito.Mockito.*;
 import edu.gatech.sip6321.auth.LoginFailure;
 import edu.gatech.sip6321.auth.LoginRequest;
 import edu.gatech.sip6321.auth.LoginService;
-import edu.gatech.sip6321.auth.SignupFailure;
-import edu.gatech.sip6321.auth.SignupRequest;
-import edu.gatech.sip6321.auth.SignupService;
 import edu.gatech.sip6321.auth.SupabaseAuthClient;
 import edu.gatech.sip6321.diagnostics.DatabaseDiagnostics;
 import edu.gatech.sip6321.diagnostics.DiagnosticHikariDataSource;
@@ -429,11 +426,11 @@ class UserPersistenceIT {
         jdbc.update("INSERT INTO auth.users (id) VALUES (?)", identity);
     }
 
-    private SupabaseAuthClient signupAuth() {
+    private SupabaseAuthClient loginAuth() {
         SupabaseAuthClient auth = mock(SupabaseAuthClient.class);
-        when(auth.signup(any()))
+        when(auth.login(any()))
                 .thenReturn(
-                        new SupabaseAuthClient.VerifiedSignup(
+                        new SupabaseAuthClient.VerifiedLogin(
                                 id,
                                 EMAIL,
                                 new SupabaseAuthClient.Session(
@@ -441,17 +438,19 @@ class UserPersistenceIT {
                                         "isolated-refresh",
                                         "bearer",
                                         3600,
-                                        Instant.now().getEpochSecond() + 3600)));
+                                        Instant.now().getEpochSecond() + 3600),
+                                Instant.now().minusSeconds(60),
+                                true,
+                                "Jane",
+                                "Doe"));
         return auth;
     }
 
-    private SignupRequest signupRequest() {
-        return new SignupRequest(EMAIL, "not-persisted", "Jane", "Doe");
-    }
-
     @Test
-    void signupPersistsVerifiedUuidAndStandardRoleWithoutPasswordColumns() {
-        var response = new SignupService(signupAuth(), service).signup(signupRequest());
+    void firstConfirmedLoginPersistsVerifiedUuidAndStandardRoleWithoutPasswordColumns() {
+        var response =
+                new LoginService(loginAuth(), service, Instant.EPOCH)
+                        .login(new LoginRequest(EMAIL, "not-persisted"));
         assertThat(response.user().id()).isEqualTo(id);
         assertThat(response.user().role()).isEqualTo(UserRole.STANDARD);
         assertThat(response.session().accessToken()).isEqualTo("isolated-access");
@@ -466,33 +465,38 @@ class UserPersistenceIT {
     }
 
     @Test
-    void signupRetriesSerializationFailureInANewRealTransaction() {
+    void firstConfirmedLoginRetriesSerializationFailureInANewRealTransaction() {
         installSignupFailure(false);
         try {
-            var auth = signupAuth();
-            var response = new SignupService(auth, service).signup(signupRequest());
+            var auth = loginAuth();
+            var response =
+                    new LoginService(auth, service, Instant.EPOCH)
+                            .login(new LoginRequest(EMAIL, "not-persisted"));
             assertThat(response.user().id()).isEqualTo(id);
             assertThat(users.count()).isEqualTo(1);
             assertThat(
                             jdbc.queryForObject(
                                     "SELECT last_value FROM public.signup_attempt_seq", Long.class))
                     .isEqualTo(2);
-            verify(auth).signup(any());
+            verify(auth).login(any());
         } finally {
             removeSignupFailure();
         }
     }
 
     @Test
-    void persistentSignupFailureKeepsAuthIdentityForOperatorRecovery() {
+    void persistentProvisioningFailureKeepsConfirmedAuthForLoginRetry() {
         installSignupFailure(true);
-        var auth = signupAuth();
+        var auth = loginAuth();
         try {
-            assertThatThrownBy(() -> new SignupService(auth, service).signup(signupRequest()))
-                    .isInstanceOf(SignupFailure.class)
+            assertThatThrownBy(
+                            () ->
+                                    new LoginService(auth, service, Instant.EPOCH)
+                                            .login(new LoginRequest(EMAIL, "not-persisted")))
+                    .isInstanceOf(LoginFailure.class)
                     .hasNoCause()
                     .extracting("code")
-                    .isEqualTo("ACCOUNT_PROVISIONING_FAILED");
+                    .isEqualTo("ACCOUNT_UNAVAILABLE");
             assertThat(users.count()).isZero();
             assertThat(
                             jdbc.queryForObject(
@@ -504,19 +508,21 @@ class UserPersistenceIT {
                             jdbc.queryForObject(
                                     "SELECT last_value FROM public.signup_attempt_seq", Long.class))
                     .isEqualTo(2);
-            verify(auth).signup(any());
+            verify(auth).login(any());
         } finally {
             removeSignupFailure();
         }
-        // Authorized reconciliation reuses the known fixture identity in a fresh transaction.
-        service.createStandardAccount(id, EMAIL, "Jane", "Doe");
+        // A later password login retries provisioning without signup or reconfirmation.
+        new LoginService(auth, service, Instant.EPOCH)
+                .login(new LoginRequest(EMAIL, "not-persisted"));
+        verify(auth, times(2)).login(any());
         assertThat(service.getById(id).getRole()).isEqualTo(UserRole.STANDARD);
         assertThat(users.count()).isEqualTo(1);
         verifyNoMoreInteractions(auth);
     }
 
     @Test
-    void uncertainSignupCommitRecoversRealPersistedAccountWithoutAnotherInsert() {
+    void uncertainLoginProvisioningCommitRecoversRealPersistedAccountWithoutAnotherInsert() {
         var boundary = mock(UserService.class);
         when(boundary.createStandardAccount(id, EMAIL, "Jane", "Doe"))
                 .thenAnswer(
@@ -526,24 +532,50 @@ class UserPersistenceIT {
                                     "simulated lost commit acknowledgment");
                         });
         when(boundary.getById(id)).thenAnswer(call -> service.getById(id));
-        var response = new SignupService(signupAuth(), boundary).signup(signupRequest());
+        var response =
+                new LoginService(loginAuth(), boundary, Instant.EPOCH)
+                        .login(new LoginRequest(EMAIL, "not-persisted"));
         assertThat(response.user().id()).isEqualTo(id);
         assertThat(users.count()).isEqualTo(1);
         verify(boundary).createStandardAccount(id, EMAIL, "Jane", "Doe");
     }
 
     @Test
-    void signupEmailConflictNeverLinksToAnotherAuthUuid() {
+    void loginProvisioningEmailConflictNeverLinksToAnotherAuthUuid() {
         UUID existing = UUID.randomUUID();
         authIdentity(existing);
         service.createStandardAccount(existing, EMAIL, "Original", "Account");
-        assertThatThrownBy(() -> new SignupService(signupAuth(), service).signup(signupRequest()))
-                .isInstanceOf(SignupFailure.class)
+        assertThatThrownBy(
+                        () ->
+                                new LoginService(loginAuth(), service, Instant.EPOCH)
+                                        .login(new LoginRequest(EMAIL, "not-persisted")))
+                .isInstanceOf(LoginFailure.class)
                 .extracting("status")
-                .isEqualTo(409);
+                .isEqualTo(503);
         assertThat(service.existsById(id)).isFalse();
         assertThat(service.getById(existing).getFirstName()).isEqualTo("Original");
         assertThat(users.count()).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentFirstConfirmedLoginsReturnExactlyOneAccount() throws Exception {
+        var login = new LoginService(loginAuth(), service, Instant.EPOCH);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var results =
+                    executor.invokeAll(
+                            List.<java.util.concurrent.Callable<UUID>>of(
+                                    () ->
+                                            login.login(new LoginRequest(EMAIL, "not-persisted"))
+                                                    .user()
+                                                    .id(),
+                                    () ->
+                                            login.login(new LoginRequest(EMAIL, "not-persisted"))
+                                                    .user()
+                                                    .id()));
+            for (var result : results) assertThat(result.get()).isEqualTo(id);
+        }
+        assertThat(users.count()).isEqualTo(1);
+        assertThat(service.getById(id).getRole()).isEqualTo(UserRole.STANDARD);
     }
 
     private void installSignupFailure(boolean persistent) {

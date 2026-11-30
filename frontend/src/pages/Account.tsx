@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { PageLink } from '../components/PageLink';
+import { EmailVerificationForm } from '../components/EmailVerificationForm';
 import type { Credentials, Signup } from '../api/auth';
 
 export function Account({
@@ -12,6 +13,9 @@ export function Account({
   onEnter: (input: Credentials | Signup, signal: AbortSignal) => Promise<void>;
 }) {
   const signup = mode === 'signup';
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(
+    null,
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -48,7 +52,10 @@ export function Account({
           : credentials,
         controller.signal,
       );
-      if (!controller.signal.aborted) form.reset();
+      if (!controller.signal.aborted) {
+        form.reset();
+        if (signup) setVerificationEmail(credentials.email);
+      }
     } catch (failure) {
       if (!controller.signal.aborted) {
         setError(
@@ -66,6 +73,18 @@ export function Account({
       }
     }
   }
+
+  if (verificationEmail !== null)
+    return (
+      <EmailVerificationForm
+        initialEmail={verificationEmail}
+        sent
+        onCorrectSignupDetails={() => {
+          setVerificationEmail(null);
+          setShowPassword(false);
+        }}
+      />
+    );
 
   return (
     <section className="account-section">
@@ -171,6 +190,14 @@ export function Account({
             <ArrowRight aria-hidden="true" />
           </button>
         </form>
+        {!signup && (
+          <p className="account-alternative">
+            Need to verify your email?{' '}
+            <PageLink page="verify-email">
+              Enter or resend a verification code
+            </PageLink>
+          </p>
+        )}
         <p className="account-alternative">
           {signup ? 'Already part of the community?' : 'New to SOW?'}{' '}
           <PageLink page={signup ? 'login' : 'signup'} className="text-link">

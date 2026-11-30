@@ -52,7 +52,17 @@ class HttpSupabaseAuthClientTest {
     @BeforeEach
     void start() throws IOException {
         signupBody = json.writeValueAsString(sessionBody());
-        userBody = json.writeValueAsString(Map.of("id", ID, "email", EMAIL, "is_anonymous", false));
+        userBody =
+                json.writeValueAsString(
+                        Map.of(
+                                "id",
+                                ID,
+                                "email",
+                                EMAIL,
+                                "is_anonymous",
+                                false,
+                                "email_confirmed_at",
+                                "2026-11-01T00:00:00Z"));
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext(
                 "/auth/v1/signup",
@@ -80,6 +90,36 @@ class HttpSupabaseAuthClientTest {
                     assertThat(exchange.getRequestHeaders().getFirst("apikey"))
                             .isEqualTo("sb_publishable_test");
                     respond(exchange, userStatus, userBody);
+                });
+        server.createContext(
+                "/auth/v1/verify",
+                exchange -> {
+                    requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+                    var body = json.readTree(exchange.getRequestBody().readAllBytes());
+                    assertThat(body.propertyNames())
+                            .containsExactlyInAnyOrder("email", "token", "type");
+                    assertThat(body.path("type").asString()).isEqualTo("signup");
+                    assertThat(body.path("token").asString()).isEqualTo("123456");
+                    respond(exchange, signupStatus, signupBody);
+                });
+        server.createContext(
+                "/auth/v1/resend",
+                exchange -> {
+                    requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+                    var body = json.readTree(exchange.getRequestBody().readAllBytes());
+                    assertThat(body.propertyNames()).containsExactlyInAnyOrder("email", "type");
+                    assertThat(body.path("type").asString()).isEqualTo("signup");
+                    respond(exchange, signupStatus, signupBody);
+                });
+        server.createContext(
+                "/auth/v1/logout",
+                exchange -> {
+                    requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+                    assertThat(exchange.getRequestURI().getQuery()).isEqualTo("scope=local");
+                    assertThat(exchange.getRequestHeaders().getFirst("Authorization"))
+                            .isEqualTo("Bearer access-never-log");
+                    exchange.sendResponseHeaders(204, -1);
+                    exchange.close();
                 });
         server.createContext(
                 "/auth/v1/token",
@@ -227,18 +267,17 @@ class HttpSupabaseAuthClientTest {
 
     @Test
     void validatesSessionAgainstUserEndpointAndReturnsOnlyTrustedFields() {
-        var result = client(Duration.ofSeconds(2)).signup(REQUEST);
+        var result = login();
         assertThat(result.id()).isEqualTo(ID);
         assertThat(result.email()).isEqualTo(EMAIL);
         assertThat(result.session().accessToken()).isEqualTo("access-never-log");
-        assertThat(requests).containsExactly("POST /auth/v1/signup", "GET /auth/v1/user");
+        assertThat(requests)
+                .containsExactly("POST /auth/v1/token?grant_type=password", "GET /auth/v1/user");
         assertThat(json.writeValueAsString(result)).doesNotContain("untrusted_extra", PASSWORD);
     }
 
     @ParameterizedTest
     @CsvSource({
-        "400,user_already_exists,409",
-        "422,email_exists,409",
         "422,weak_password,400",
         "400,email_address_invalid,400",
         "429,anything,429",
@@ -266,8 +305,6 @@ class HttpSupabaseAuthClientTest {
 
     @ParameterizedTest
     @CsvSource({
-        "400,user_already_exists,409",
-        "422,email_exists,409",
         "422,weak_password,400",
         "400,email_address_invalid,400",
         "400,validation_failed,400",
@@ -369,7 +406,9 @@ class HttpSupabaseAuthClientTest {
     void permitsProviderEmailNormalizationButRequiresExactAgreementBetweenProviderResponses() {
         var request = new SignupRequest("Student@example.test", PASSWORD, "Jane", "Doe");
         // The stub returns the canonical provider email, not the request spelling.
-        assertThat(client(Duration.ofSeconds(2)).signup(request).email()).isEqualTo(EMAIL);
+        signupBody = json.writeValueAsString(Map.of("id", ID, "email", EMAIL));
+        assertThat(client(Duration.ofSeconds(2)).signup(request).status())
+                .isEqualTo("VERIFICATION_REQUIRED");
     }
 
     @Test
@@ -498,7 +537,8 @@ class HttpSupabaseAuthClientTest {
                 MockMvcBuilders.standaloneSetup(
                                 new AuthenticationController(
                                         signup,
-                                        new LoginService(client(Duration.ofSeconds(2)), users)))
+                                        new LoginService(client(Duration.ofSeconds(2)), users),
+                                        mock(VerificationService.class)))
                         .setControllerAdvice(new SignupExceptionHandler())
                         .build();
         for (String body :
@@ -759,5 +799,258 @@ class HttpSupabaseAuthClientTest {
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
         exchange.close();
+    }
+
+    @Test
+    void pendingSignupAndObfuscatedDuplicatesNeverLookUpASession() {
+        for (String body :
+                List.of(
+                        json.writeValueAsString(
+                                Map.of("id", ID, "email", EMAIL, "identities", List.of())),
+                        "{\"code\":\"email_exists\"}")) {
+            signupBody = body;
+            signupStatus = body.contains("email_exists") ? 422 : 200;
+            assertThat(client(Duration.ofSeconds(2)).signup(REQUEST).status())
+                    .isEqualTo("VERIFICATION_REQUIRED");
+        }
+        assertThat(lookups.get()).isZero();
+    }
+
+    @Test
+    void immediateSessionSignupFailsClosedWithoutLookup() {
+        invalidResponse();
+        assertThat(lookups.get()).isZero();
+    }
+
+    @Test
+    void verificationConfirmsViaAuthenticatedUserAndRevokesOnlyItsSession() {
+        var service = new VerificationService(client(Duration.ofSeconds(2)));
+        assertThat(service.verify(new EmailVerificationRequest(EMAIL, "123456")).status())
+                .isEqualTo("EMAIL_VERIFIED");
+        assertThat(requests)
+                .containsExactly(
+                        "POST /auth/v1/verify",
+                        "GET /auth/v1/user",
+                        "POST /auth/v1/logout?scope=local");
+    }
+
+    @Test
+    void confirmedOtpStillSucceedsIfLocalRevocationFails() {
+        server.removeContext("/auth/v1/logout");
+        server.createContext("/auth/v1/logout", exchange -> respond(exchange, 503, "{}"));
+        assertThat(
+                        new VerificationService(client(Duration.ofSeconds(2)))
+                                .verify(new EmailVerificationRequest(EMAIL, "123456"))
+                                .status())
+                .isEqualTo("EMAIL_VERIFIED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"otp_expired", "invalid_credentials", "validation_failed"})
+    void invalidExpiredOrUsedCodeIsSanitized(String code) {
+        signupStatus = 403;
+        signupBody = json.writeValueAsString(Map.of("error_code", code, "msg", "123456 private"));
+        assertThatThrownBy(
+                        () ->
+                                client(Duration.ofSeconds(2))
+                                        .verifyEmail(new EmailVerificationRequest(EMAIL, "123456")))
+                .isInstanceOf(SignupFailure.class)
+                .hasMessage("The verification code is invalid or expired.")
+                .extracting("code")
+                .isEqualTo("VERIFICATION_INVALID");
+        assertThat(lookups.get()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "42", "\"bad\"", "\"2999-01-01T00:00:00Z\""})
+    void missingMalformedOrFutureConfirmationRejectsLoginProfileAndVerification(String timestamp) {
+        userBody =
+                "{\"id\":\""
+                        + ID
+                        + "\",\"email\":\""
+                        + EMAIL
+                        + "\",\"is_anonymous\":false,\"email_confirmed_at\":"
+                        + timestamp
+                        + "}";
+        invalidLogin();
+        assertThatThrownBy(
+                        () -> client(Duration.ofSeconds(2)).verifyAccessToken("access-never-log"))
+                .isInstanceOf(ProfileFailure.class);
+        assertThatThrownBy(
+                        () ->
+                                client(Duration.ofSeconds(2))
+                                        .verifyEmail(new EmailVerificationRequest(EMAIL, "123456")))
+                .isInstanceOf(SignupFailure.class);
+    }
+
+    @Test
+    void missingConfirmationFailsClosed() {
+        userBody = json.writeValueAsString(Map.of("id", ID, "email", EMAIL, "is_anonymous", false));
+        invalidLogin();
+        assertThatThrownBy(
+                        () -> client(Duration.ofSeconds(2)).verifyAccessToken("access-never-log"))
+                .isInstanceOf(ProfileFailure.class);
+    }
+
+    @Test
+    void resendDoesNotAuthenticateOrLookUpUsers() {
+        signupBody = "{}";
+        assertThat(
+                        new VerificationService(client(Duration.ofSeconds(2)))
+                                .resend(new ResendVerificationRequest(EMAIL))
+                                .status())
+                .isEqualTo("VERIFICATION_REQUEST_ACCEPTED");
+        assertThat(requests).containsExactly("POST /auth/v1/resend");
+        assertThat(lookups.get()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"user_not_found", "email_already_confirmed", "email_not_found"})
+    void resendObscuresKnownAccountStates(String code) {
+        signupStatus = 422;
+        signupBody = json.writeValueAsString(Map.of("code", code));
+        assertThat(
+                        new VerificationService(client(Duration.ofSeconds(2)))
+                                .resend(new ResendVerificationRequest(EMAIL))
+                                .status())
+                .isEqualTo("VERIFICATION_REQUEST_ACCEPTED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {429, 503})
+    void verificationAndResendPreserveRateLimitsAndOutages(int status) {
+        signupStatus = status;
+        signupBody = "{}";
+        assertThatThrownBy(
+                        () ->
+                                client(Duration.ofSeconds(2))
+                                        .verifyEmail(new EmailVerificationRequest(EMAIL, "123456")))
+                .isInstanceOf(SignupFailure.class)
+                .extracting("status")
+                .isEqualTo(status);
+        assertThatThrownBy(
+                        () ->
+                                client(Duration.ofSeconds(2))
+                                        .resendVerification(new ResendVerificationRequest(EMAIL)))
+                .isInstanceOf(SignupFailure.class)
+                .extracting("status")
+                .isEqualTo(status);
+    }
+
+    @Test
+    void unconfirmedAndUnprovisionedIdentitiesCannotReadOrMutateSocialOrOrganizationData() {
+        var users = mock(UserService.class);
+        var profiles = new ProfileService(client(Duration.ofSeconds(2)), users);
+        var authorization = new edu.gatech.sip6321.organization.OrganizationAuthorization(profiles);
+        var posts = mock(edu.gatech.sip6321.social.PostRepository.class);
+        var comments = mock(edu.gatech.sip6321.social.CommentRepository.class);
+        var interactions = mock(edu.gatech.sip6321.social.InteractionRepository.class);
+        var storage = mock(edu.gatech.sip6321.social.PostImageStorage.class);
+        var interests = mock(edu.gatech.sip6321.account.interests.InterestRepository.class);
+        var social =
+                new edu.gatech.sip6321.social.SocialService(
+                        authorization,
+                        posts,
+                        comments,
+                        interactions,
+                        storage,
+                        java.time.Clock.systemUTC(),
+                        interests,
+                        null);
+        var headers = List.of("Bearer access-never-log");
+        var confirmedBody = userBody;
+        for (boolean confirmed : new boolean[] {false, true}) {
+            userBody =
+                    confirmed
+                            ? confirmedBody
+                            : json.writeValueAsString(
+                                    Map.of("id", ID, "email", EMAIL, "is_anonymous", false));
+            doThrow(new edu.gatech.sip6321.account.AccountNotFoundException())
+                    .when(users)
+                    .getById(ID);
+            for (org.assertj.core.api.ThrowableAssert.ThrowingCallable operation :
+                    List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+                            () -> profiles.me(headers),
+                            () -> profiles.member(headers, ID.toString()),
+                            () -> authorization.manager(headers),
+                            () -> authorization.owner(headers),
+                            () -> social.feed(headers, 0, 20, false),
+                            () -> social.create(headers, "text", null),
+                            () -> social.patch(headers, ID, true, "text"),
+                            () -> social.comment(headers, ID, "text"),
+                            () -> social.interaction(headers, ID, "LIKE", true),
+                            () -> social.interaction(headers, ID, "SAVE", true),
+                            () -> social.image(headers, ID, null, false))) {
+                assertThatThrownBy(operation).isInstanceOf(ProfileFailure.class);
+            }
+            if (!confirmed) verifyNoInteractions(users);
+        }
+        verifyNoInteractions(posts, comments, interactions, storage, interests);
+    }
+
+    @Test
+    void
+            provisioningDetailsComeFromAuthenticatedProviderIdentityAndOnlyNamesFromEditableMetadata() {
+        ObjectNode user = json.createObjectNode();
+        user.put("id", ID.toString())
+                .put("email", EMAIL)
+                .put("is_anonymous", false)
+                .put("email_confirmed_at", "2026-11-01T00:00:00Z")
+                .put("created_at", "2026-11-01T00:00:00Z");
+        user.set(
+                "app_metadata",
+                json.valueToTree(Map.of("provider", "email", "providers", List.of("email"))));
+        user.set(
+                "identities",
+                json.valueToTree(List.of(Map.of("provider", "email", "user_id", ID.toString()))));
+        user.set(
+                "user_metadata",
+                json.valueToTree(
+                        Map.of(
+                                "first_name",
+                                "Jane",
+                                "last_name",
+                                "Doe",
+                                "role",
+                                "ADMIN",
+                                "organization_role",
+                                "OWNER",
+                                "email_verified",
+                                true)));
+        userBody = user.toString();
+        var identity = login();
+        assertThat(identity.emailPassword()).isTrue();
+        assertThat(identity.firstName()).isEqualTo("Jane");
+        assertThat(identity.lastName()).isEqualTo("Doe");
+        assertThat(identity.createdAt()).isEqualTo(java.time.Instant.parse("2026-11-01T00:00:00Z"));
+        assertThat(identity.toString()).doesNotContain(EMAIL, "Jane", "ADMIN", "OWNER");
+        user.set("identities", json.valueToTree(List.of(Map.of("provider", "google"))));
+        userBody = user.toString();
+        assertThat(login().emailPassword()).isFalse();
+        user.set(
+                "identities",
+                json.valueToTree(List.of(Map.of("provider", "email", "user_id", "other-id"))));
+        userBody = user.toString();
+        assertThat(login().emailPassword()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "[]",
+                "null",
+                "not json",
+                "{\"access_token\":\"private\"}",
+                "{\"message_id\":42}"
+            })
+    void resendRejectsMalformedOrSessionResponses(String body) {
+        signupBody = body;
+        assertThatThrownBy(
+                        () ->
+                                client(Duration.ofSeconds(2))
+                                        .resendVerification(new ResendVerificationRequest(EMAIL)))
+                .isInstanceOf(SignupFailure.class)
+                .extracting("code")
+                .isEqualTo("AUTH_RESPONSE_INVALID");
     }
 }

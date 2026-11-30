@@ -28,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 class AuthenticationControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @MockitoBean VerificationService verification;
     @MockitoBean SignupService service;
     @MockitoBean LoginService loginService;
 
@@ -46,26 +47,18 @@ class AuthenticationControllerTest {
 
     @Test
     void successIsAllowlistedAndNotCached() throws Exception {
-        doReturn(SignupResponse.of(account(), identity().session())).when(service).signup(any());
+        doReturn(SignupPendingResponse.pending()).when(service).signup(any());
         var result =
                 mvc.perform(
                                 post("/api/auth/signup")
                                         .contentType("application/json")
                                         .content(json.writeValueAsBytes(valid())))
-                        .andExpect(status().isCreated())
+                        .andExpect(status().isAccepted())
                         .andExpect(header().string("Cache-Control", "no-store"))
-                        .andExpect(jsonPath("$.user.id").value(ID.toString()))
-                        .andExpect(jsonPath("$.user.role").value("STANDARD"))
-                        .andExpect(jsonPath("$.session.accessToken").value("access-never-log"))
+                        .andExpect(content().json("{\"status\":\"VERIFICATION_REQUIRED\"}"))
                         .andReturn();
-        var body = json.readTree(result.getResponse().getContentAsString());
-        assertThat(body.propertyNames()).containsExactlyInAnyOrder("user", "session");
-        assertThat(body.path("user").propertyNames())
-                .containsExactlyInAnyOrder("id", "email", "role", "firstName", "lastName");
-        assertThat(body.path("session").propertyNames())
-                .containsExactlyInAnyOrder(
-                        "accessToken", "refreshToken", "tokenType", "expiresIn", "expiresAt");
-        assertThat(body.toString()).doesNotContain(PASSWORD, "organizationId", "app_metadata");
+        assertThat(json.readTree(result.getResponse().getContentAsString()).propertyNames())
+                .containsExactly("status");
     }
 
     @ParameterizedTest
@@ -141,12 +134,12 @@ class AuthenticationControllerTest {
         body.put("firstName", "\uD83C\uDF31".repeat(100));
         body.put("lastName", " Doe ");
         body.put("email", "Student@example.test");
-        doReturn(SignupResponse.of(account(), identity().session())).when(service).signup(any());
+        doReturn(SignupPendingResponse.pending()).when(service).signup(any());
         mvc.perform(
                         post("/api/auth/signup")
                                 .contentType("application/json")
                                 .content(json.writeValueAsBytes(body)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted());
         verify(service)
                 .signup(
                         new SignupRequest(

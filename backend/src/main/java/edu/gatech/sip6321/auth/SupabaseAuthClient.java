@@ -3,7 +3,11 @@ package edu.gatech.sip6321.auth;
 import java.util.UUID;
 
 public interface SupabaseAuthClient {
-    VerifiedSignup signup(SignupRequest request);
+    SignupPendingResponse signup(SignupRequest request);
+
+    void verifyEmail(EmailVerificationRequest request);
+
+    void resendVerification(ResendVerificationRequest request);
 
     VerifiedLogin login(LoginRequest request);
 
@@ -11,7 +15,18 @@ public interface SupabaseAuthClient {
     UUID verifyAccessToken(String accessToken);
 
     /** Constructed only after authenticated user lookup verifies the session identity. */
-    record VerifiedLogin(UUID id, String email, Session session) {
+    record VerifiedLogin(
+            UUID id,
+            String email,
+            Session session,
+            java.time.Instant createdAt,
+            boolean emailPassword,
+            String firstName,
+            String lastName) {
+        public VerifiedLogin(UUID id, String email, Session session) {
+            this(id, email, session, null, false, null, null);
+        }
+
         @Override
         public String toString() {
             return "VerifiedLogin[redacted]";
@@ -31,12 +46,12 @@ public interface SupabaseAuthClient {
     }
 
     /**
-     * Only constructed after checking the signup session against Supabase's authenticated user API.
+     * Only constructed after checking an Auth session against Supabase's authenticated user API.
      */
-    record VerifiedSignup(UUID id, String email, Session session) {
+    record VerifiedSession(UUID id, String email, Session session) {
         @Override
         public String toString() {
-            return "VerifiedSignup[redacted]";
+            return "VerifiedSession[redacted]";
         }
     }
 }

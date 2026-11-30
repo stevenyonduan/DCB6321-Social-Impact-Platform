@@ -54,13 +54,29 @@ public class SignupConfiguration {
     }
 
     @Bean
-    SignupService signupService(SupabaseAuthClient auth, UserService users) {
-        return new SignupService(auth, users);
+    SignupService signupService(SupabaseAuthClient auth) {
+        return new SignupService(auth);
     }
 
     @Bean
-    LoginService loginService(SupabaseAuthClient auth, UserService users) {
-        return new LoginService(auth, users);
+    LoginService loginService(SupabaseAuthClient auth, UserService users, Environment env) {
+        java.time.Instant rollout = null;
+        String value = env.getProperty("SIP_EMAIL_VERIFICATION_ROLLOUT_AT", "");
+        if (!value.isBlank()) {
+            try {
+                if (!value.endsWith("Z")) throw new IllegalArgumentException();
+                rollout = java.time.Instant.parse(value);
+            } catch (IllegalArgumentException | java.time.format.DateTimeParseException exception) {
+                throw new IllegalStateException(
+                        "SIP_EMAIL_VERIFICATION_ROLLOUT_AT must be a UTC ISO-8601 timestamp ending in Z");
+            }
+        }
+        return new LoginService(auth, users, rollout);
+    }
+
+    @Bean
+    VerificationService verificationService(SupabaseAuthClient auth) {
+        return new VerificationService(auth);
     }
 
     @Bean

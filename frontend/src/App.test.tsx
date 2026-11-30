@@ -1520,7 +1520,13 @@ beforeEach(() => {
       if (url.endsWith('/users/me')) return json(profile);
       if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
       if (url === globalOpportunityPath) return json(emptyOpportunities);
-      return json(result(), url.endsWith('/signup') ? 201 : 200);
+      if (url.endsWith('/signup'))
+        return json({ status: 'VERIFICATION_REQUIRED' }, 202);
+      if (url.endsWith('/verify-email'))
+        return json({ status: 'EMAIL_VERIFIED' });
+      if (url.endsWith('/resend-verification'))
+        return json({ status: 'VERIFICATION_REQUEST_ACCEPTED' }, 202);
+      return json(result());
     }),
   );
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -1540,15 +1546,123 @@ afterEach(() => {
 });
 
 describe('backend account integration', () => {
-  it('signs up with the exact contract, verifies the profile and restores it on reload', async () => {
+  it('returns from pending verification to a fresh signup form when correcting details', async () => {
+    render(<App />);
+    await userEvent.click(screen.getAllByRole('link', { name: 'Join SOW' })[0]);
+    const user = await fill('signup');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Verify your email' });
+    await user.type(screen.getByLabelText('Verification code'), '123456');
+    await user.click(
+      screen.getByRole('link', { name: 'Correct signup details' }),
+    );
+    await screen.findByRole('heading', { name: 'Find your people.' });
+    expect(screen.getByLabelText('First name')).toBeDefined();
+    expect(
+      (screen.getByLabelText('Password', { exact: true }) as HTMLInputElement)
+        .value,
+    ).toBe('');
+    expect(screen.queryByLabelText('Verification code')).toBeNull();
+    expect(window.location.pathname).toBe('/signup');
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(localStorage.getItem('sow-auth-session')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('/api/auth/signup');
+  });
+  it('corrects signup details from standalone verification while preserving the safe return page', async () => {
+    const target = '/posts/b6034174-d377-4ad4-b96a-6777660143e6';
+    window.history.replaceState(
+      null,
+      '',
+      '/verify-email?' + new URLSearchParams({ next: target }),
+    );
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Verify your email' });
+    await userEvent.click(
+      screen.getByRole('link', { name: 'Correct signup details' }),
+    );
+    await screen.findByRole('heading', { name: 'Find your people.' });
+    expect(window.location.pathname).toBe('/signup');
+    expect(new URLSearchParams(window.location.search).get('next')).toBe(
+      target,
+    );
+    expect(
+      (screen.getByLabelText('Password', { exact: true }) as HTMLInputElement)
+        .value,
+    ).toBe('');
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(localStorage.getItem('sow-auth-session')).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('opens verification directly after reload and preserves a safe return page', async () => {
+    const target = '/posts/b6034174-d377-4ad4-b96a-6777660143e6';
+    window.history.replaceState(
+      null,
+      '',
+      '/verify-email?' + new URLSearchParams({ next: target }),
+    );
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Verify your email' });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Email address'), 'sam@example.com');
+    await user.type(screen.getByLabelText('Verification code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify Email' }));
+    await screen.findByRole('heading', { name: 'Email verified' });
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(localStorage.getItem('sow-auth-session')).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Continue to Login' }));
+    expect(window.location.pathname).toBe('/login');
+    expect(new URLSearchParams(window.location.search).get('next')).toBe(
+      target,
+    );
+  });
+  it('offers verification after a generic credential rejection', async () => {
+    window.history.replaceState(null, '', '/login');
+    vi.mocked(fetch).mockResolvedValue(
+      json({ code: 'INVALID_CREDENTIALS' }, 401),
+    );
+    render(<App />);
+    const user = await fill();
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    await screen.findByRole('alert');
+    await user.click(
+      screen.getByRole('link', { name: 'Enter or resend a verification code' }),
+    );
+    await screen.findByRole('heading', { name: 'Verify your email' });
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+  it('ignores a late pending signup after navigation cancels its request', async () => {
+    window.history.replaceState(null, '', '/signup');
+    let resolveSignup: (value: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSignup = resolve;
+        }),
+    );
+    render(<App />);
+    const user = await fill('signup');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getAllByRole('link', { name: 'Log in' })[0]);
+    await act(async () =>
+      resolveSignup(json({ status: 'VERIFICATION_REQUIRED' }, 202)),
+    );
+    await screen.findByRole('heading', { name: 'Welcome back.' });
+    expect(
+      screen.queryByRole('heading', { name: 'Verify your email' }),
+    ).toBeNull();
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/login');
+  });
+  it('signs up pending, verifies email, logs in and restores the profile on reload', async () => {
     const view = render(<App />);
     await userEvent.click(screen.getAllByRole('link', { name: 'Join SOW' })[0]);
     const user = await fill('signup');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(
-      (await screen.findByRole('heading', { level: 1, name: /Hi, Sam/ }))
-        .textContent,
-    ).toContain('Hi, Sam');
+    await screen.findByRole('heading', { name: 'Verify your email' });
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(localStorage.getItem('sow-auth-session')).toBeNull();
+    expect(screen.queryByLabelText('Password')).toBeNull();
     const calls = vi.mocked(fetch).mock.calls;
     expect(calls[0][0]).toBe('/api/auth/signup');
     expect(JSON.parse(String(calls[0][1]?.body))).toEqual({
@@ -1557,10 +1671,17 @@ describe('backend account integration', () => {
       firstName: 'Sam',
       lastName: 'Example',
     });
-    expect(calls[1][1]?.headers).toEqual({
-      Authorization: 'Bearer access-token',
-      Accept: 'application/json',
-    });
+    await user.type(screen.getByLabelText('Verification code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify Email' }));
+    await screen.findByText(
+      'Your email has been verified. Log in to finish setting up your account.',
+    );
+    expect(auth.setSession).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('link', { name: 'Continue to Login' }));
+    await fill();
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    await screen.findByRole('heading', { level: 1, name: /Hi, Sam/ });
+    expect(auth.setSession).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem('sow-auth-session')).not.toContain('password');
     view.unmount();
     render(<App />);
@@ -1797,18 +1918,18 @@ describe('backend account integration', () => {
     expect(localStorage.getItem('sow-auth-session')).toBeNull();
   });
 
-  it('sanitizes SDK adoption failures without repeating signup', async () => {
-    window.history.replaceState(null, '', '/signup');
+  it('sanitizes SDK adoption failures without repeating login', async () => {
+    window.history.replaceState(null, '', '/login');
     auth.setSession.mockRejectedValue(new Error('provider secret'));
     render(<App />);
-    const user = await fill('signup');
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    const user = await fill('login');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
     expect((await screen.findByRole('alert')).textContent).toContain(
       'Please try logging in.',
     );
     expect(screen.queryByText(/provider secret/)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(window.location.pathname).toBe('/signup');
+    expect(window.location.pathname).toBe('/login');
   });
 });
 

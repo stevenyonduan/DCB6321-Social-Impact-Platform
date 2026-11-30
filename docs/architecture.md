@@ -1,5 +1,13 @@
 # Architecture
 
+> **Current SCRUM-31 contract:** [Email verification and deferred provisioning](../backend/EMAIL_VERIFICATION.md)
+> supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
+> descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification
+> and resend use dedicated endpoints. Confirmed eligible users provision on password login.
+> Protected requests require authoritative confirmation plus an application profile.
+> Existing permissions remain intact. Earlier implementation and verification records are historical.
+
+
 Authority: [Detailed Design Document](../Detailed%20Design%20Doc.pdf), pp. 5–9, Figure 2 (p. 8), and p. 19. The original static diagram is authoritative. This document transcribes its design; unresolved implementation choices are tracked in [development decisions](development-decisions.md).
 
 ## Purpose and scope
@@ -40,7 +48,7 @@ The [data model and original relationship diagram](data-model.md#relationship-di
 
 - React calls Spring Boot REST endpoints over HTTPS with JSON. [api.md](api.md) records the DDD interface requirements and subsequent authentication/profile contracts; other endpoint contracts remain unspecified. The scaffold health endpoint is documented separately.
 - Spring services apply authorization and business rules before using database repositories. The account persistence ticket adds Spring Data JPA and a manually applied, versioned users-table migration; see [account persistence](../backend/ACCOUNTS.md). Browser access must not bypass backend business logic.
-- Supabase Auth owns authentication and passwords. The subsequently approved [signup integration](../backend/SIGNUP.md) uses the standard Auth API with email confirmation disabled, validates its session through authenticated user lookup, creates a STANDARD account via UserService, and returns the session after commit. The subsequently approved [authenticated profile endpoint](../backend/PROFILE.md) reuses authenticated Supabase user lookup and reads only the verified UUID through UserService. The subsequently approved browser integration calls Spring for signup/login/profile and adopts returned sessions through the Supabase browser client, with persistent storage, token refresh, and current-session sign-out. General protected-route signing-key verification and broader authorization remain separate work (D02, D07).
+- Supabase Auth owns authentication and passwords. The [SCRUM-31 verification lifecycle](../backend/EMAIL_VERIFICATION.md) returns pending signup without an application profile/session, verifies emailed signup OTPs, and provisions eligible confirmed STANDARD accounts only after password login. Existing accounts retain persisted permissions/data. Protected requests require authenticated Supabase user lookup, confirmed nonanonymous identity and an application account. The browser singleton client adopts only login sessions, with existing persistence, refresh and local sign-out. Correct provider confirmation configuration is an explicit operational prerequisite; no schema or service split is added.
 - Supabase Storage owns image bytes; approved tables store URL references. JPEG/PNG and type/size validation are approved. Bucket policy, maximum size, private URL strategy and upload route remain pending (D06).
 - Production uses HTTPS. Local loopback HTTP is only a development convenience. Vercel deployment and backend deployment are not configured in this readiness task.
 

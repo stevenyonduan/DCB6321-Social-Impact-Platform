@@ -94,6 +94,21 @@ class SignupConfigurationTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-time", "2026-11-29", "2026-11-29T00:00:00+01:00"})
+    void malformedRolloutFailsClosed(String value) {
+        enabled()
+                .withPropertyValues("SIP_EMAIL_VERIFICATION_ROLLOUT_AT=" + value)
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void explicitlyConfiguredRolloutBuilds() {
+        enabled()
+                .withPropertyValues("SIP_EMAIL_VERIFICATION_ROLLOUT_AT=2026-11-29T00:00:00Z")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
     private ApplicationContextRunner enabled() {
         return runner.withPropertyValues(
                 "spring.profiles.active=database",

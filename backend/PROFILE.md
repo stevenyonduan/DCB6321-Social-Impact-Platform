@@ -1,5 +1,13 @@
 # Authenticated user profile
 
+> **Current SCRUM-31 contract:** [Email verification and deferred provisioning](EMAIL_VERIFICATION.md)
+> supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
+> descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification
+> and resend use dedicated endpoints. Confirmed eligible users provision on password login.
+> Protected requests require authoritative confirmation plus an application profile.
+> Existing permissions remain intact. Earlier implementation and verification records are historical.
+
+
 `GET /api/users/me` accepts `Authorization: Bearer <supabase_access_token>` and no body.
 It is enabled by the existing `SIP_AUTH_ENABLED=true` setting and database-capable profile,
 alongside signup/login. The current organization-role contract requires reviewed V004 first;

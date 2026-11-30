@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, authenticate, getProfile } from './auth';
+import {
+  ApiError,
+  authenticate,
+  getProfile,
+  verifyEmail,
+  resendVerification,
+} from './auth';
 
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -180,4 +186,88 @@ describe('organization profile contract', () => {
       });
     },
   );
+});
+
+describe('email verification contracts', () => {
+  it('accepts pending signup without a session', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(json({ status: 'VERIFICATION_REQUIRED' }, 202)),
+    );
+    await expect(
+      authenticate('signup', {
+        ...input,
+        firstName: 'Sam',
+        lastName: 'Example',
+      }),
+    ).resolves.toEqual({ status: 'VERIFICATION_REQUIRED' });
+  });
+  it.each([
+    { status: 'EMAIL_VERIFIED' },
+    { status: 'VERIFICATION_REQUIRED', session: {} },
+    {},
+    { user: {}, session: {} },
+  ])('rejects malformed pending responses', async (body) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(body, 202)));
+    await expect(
+      authenticate('signup', {
+        ...input,
+        firstName: 'Sam',
+        lastName: 'Example',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
+  it('sends verification secrets only in the allowlisted POST body and honors cancellation', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(json({ status: 'EMAIL_VERIFIED' })),
+    );
+    const controller = new AbortController();
+    await verifyEmail(input.email, '123456', controller.signal);
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/auth/verify-email'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: input.email, code: '123456' }),
+        cache: 'no-store',
+        credentials: 'omit',
+      }),
+    );
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).not.toContain('123456');
+    vi.mocked(fetch).mockResolvedValue(
+      json({ status: 'VERIFICATION_REQUEST_ACCEPTED' }, 202),
+    );
+    await resendVerification(input.email, controller.signal);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body))).toEqual(
+      { email: input.email },
+    );
+    controller.abort();
+    await expect(
+      verifyEmail(input.email, '123456', controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  it.each([
+    ['VERIFICATION_INVALID', 400],
+    ['AUTH_RATE_LIMITED', 429],
+    ['AUTH_UNAVAILABLE', 503],
+  ] as const)('sanitizes %s', async (code, status) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          json({ code, message: 'private upstream output' }, status),
+        ),
+    );
+    await expect(verifyEmail(input.email, '123456')).rejects.toMatchObject({
+      code,
+      status,
+    });
+    vi.mocked(fetch).mockResolvedValue(
+      json({ code, message: 'private upstream output' }, status),
+    );
+    await expect(resendVerification(input.email)).rejects.not.toThrow(
+      'private upstream output',
+    );
+  });
 });

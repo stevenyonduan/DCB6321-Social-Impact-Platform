@@ -149,9 +149,14 @@ export function useAccount() {
     input: Credentials | Signup,
     signal: AbortSignal,
   ) {
-    // Check public session configuration before a signup can create an account.
+    if (mode === 'signup') {
+      if (!('firstName' in input)) throw new ApiError(400, 'INVALID_REQUEST');
+      await authenticate('signup', input, signal);
+      return;
+    }
+    // Only password login adopts an application session.
     const client = authClient();
-    const result = await authenticate(mode, input, signal);
+    const result = await authenticate('login', input, signal);
     if (signal.aborted || !mounted.current) return;
     let failed: boolean;
     try {
