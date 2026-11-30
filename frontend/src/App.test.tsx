@@ -1546,6 +1546,54 @@ afterEach(() => {
 });
 
 describe('backend account integration', () => {
+  it('returns from pending verification to a fresh signup form when correcting details', async () => {
+    render(<App />);
+    await userEvent.click(screen.getAllByRole('link', { name: 'Join SOW' })[0]);
+    const user = await fill('signup');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Verify your email' });
+    await user.type(screen.getByLabelText('Verification code'), '123456');
+    await user.click(
+      screen.getByRole('link', { name: 'Correct signup details' }),
+    );
+    await screen.findByRole('heading', { name: 'Find your people.' });
+    expect(screen.getByLabelText('First name')).toBeDefined();
+    expect(
+      (screen.getByLabelText('Password', { exact: true }) as HTMLInputElement)
+        .value,
+    ).toBe('');
+    expect(screen.queryByLabelText('Verification code')).toBeNull();
+    expect(window.location.pathname).toBe('/signup');
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(localStorage.getItem('sow-auth-session')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('/api/auth/signup');
+  });
+  it('corrects signup details from standalone verification while preserving the safe return page', async () => {
+    const target = '/posts/b6034174-d377-4ad4-b96a-6777660143e6';
+    window.history.replaceState(
+      null,
+      '',
+      '/verify-email?' + new URLSearchParams({ next: target }),
+    );
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Verify your email' });
+    await userEvent.click(
+      screen.getByRole('link', { name: 'Correct signup details' }),
+    );
+    await screen.findByRole('heading', { name: 'Find your people.' });
+    expect(window.location.pathname).toBe('/signup');
+    expect(new URLSearchParams(window.location.search).get('next')).toBe(
+      target,
+    );
+    expect(
+      (screen.getByLabelText('Password', { exact: true }) as HTMLInputElement)
+        .value,
+    ).toBe('');
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(localStorage.getItem('sow-auth-session')).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it('opens verification directly after reload and preserves a safe return page', async () => {
     const target = '/posts/b6034174-d377-4ad4-b96a-6777660143e6';
     window.history.replaceState(

@@ -75,7 +75,16 @@ export function Account({
   }
 
   if (verificationEmail !== null)
-    return <EmailVerificationForm initialEmail={verificationEmail} sent />;
+    return (
+      <EmailVerificationForm
+        initialEmail={verificationEmail}
+        sent
+        onCorrectSignupDetails={() => {
+          setVerificationEmail(null);
+          setShowPassword(false);
+        }}
+      />
+    );
 
   return (
     <section className="account-section">

@@ -7,9 +7,11 @@ const RESEND_SECONDS = 60;
 export function EmailVerificationForm({
   initialEmail = '',
   sent = false,
+  onCorrectSignupDetails,
 }: {
   initialEmail?: string;
   sent?: boolean;
+  onCorrectSignupDetails?: () => void;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [verified, setVerified] = useState(false);
@@ -175,7 +177,22 @@ export function EmailVerificationForm({
             </form>
             <p className="account-alternative">
               <PageLink page="login">Return to login</PageLink> ·{' '}
-              <PageLink page="signup">Correct signup details</PageLink>
+              <PageLink
+                page="signup"
+                onClick={(event) => {
+                  if (
+                    !event.defaultPrevented &&
+                    event.button === 0 &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  )
+                    onCorrectSignupDetails?.();
+                }}
+              >
+                Correct signup details
+              </PageLink>
             </p>
           </>
         )}
