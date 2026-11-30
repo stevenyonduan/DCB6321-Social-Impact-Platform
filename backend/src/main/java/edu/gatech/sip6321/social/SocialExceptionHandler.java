@@ -1,5 +1,6 @@
 package edu.gatech.sip6321.social;
 
+import edu.gatech.sip6321.account.interests.UnknownInterestException;
 import edu.gatech.sip6321.auth.*;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.*;
@@ -21,6 +22,11 @@ public class SocialExceptionHandler {
     ResponseEntity<SignupExceptionHandler.Error> organization(
             edu.gatech.sip6321.organization.OrganizationFailure f) {
         return error(f.status(), f.code(), f.getMessage());
+    }
+
+    @ExceptionHandler(UnknownInterestException.class)
+    ResponseEntity<SignupExceptionHandler.Error> unknownInterest(UnknownInterestException ignored) {
+        return error(400, "UNKNOWN_INTEREST", "Choose interests from the current catalog.");
     }
 
     @ExceptionHandler(ProfileFailure.class)

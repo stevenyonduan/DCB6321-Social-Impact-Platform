@@ -29,6 +29,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Testcontainers
 @ActiveProfiles("database")
@@ -101,6 +103,7 @@ class SocialPersistenceIT {
     @Autowired DataSource source;
     @Autowired SocialService social;
     @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean SupabaseAuthClient auth;
     @MockitoBean PostImageStorage storage;
@@ -131,9 +134,14 @@ class SocialPersistenceIT {
                     "INSERT INTO public.users(id,email,role,first_name,last_name) VALUES (?,'before-social@example.test','ADMIN','Existing','Account')",
                     existing);
             var before = jdbc.queryForList("SELECT * FROM public.users");
-            s.execute(Files.readString(Path.of("db/migrations/V006__create_social_posts.sql")));
-            s.execute(
-                    Files.readString(Path.of("db/migrations/V008__unified_social_feed_index.sql")));
+            for (String migration :
+                    List.of(
+                            "V006__create_social_posts.sql",
+                            "V007__create_interests.sql",
+                            "V008__unified_social_feed_index.sql",
+                            "V009__global_opportunities_index.sql",
+                            "V010__create_follows.sql"))
+                s.execute(Files.readString(Path.of("db/migrations", migration)));
             assertThat(jdbc.queryForList("SELECT * FROM public.users")).isEqualTo(before);
         }
     }
@@ -830,6 +838,156 @@ class SocialPersistenceIT {
                 .andExpect(status().isForbidden());
         social.deleteComment(h("second"), post.id(), own.id());
         assertThat(social.get(h("second"), post.id()).commentCount()).isZero();
+    }
+
+    @Test
+    void discoversTheMixedFeedWithFiltersReasonsAndStablePagination() throws Exception {
+        UUID food = UUID.fromString("a739afdb-8ed8-4814-a925-278e88c90855");
+        UUID environment = UUID.fromString("75ae3610-ac80-4a9b-b393-6f57217f0737");
+        UUID interestOrg = organization("Interest organization");
+        UUID followedOrg = organization("Followed organization");
+        var orgOwner = account("org-owner");
+        manager(other, interestOrg, "OWNER");
+        manager(orgOwner, followedOrg, "OWNER");
+        account("new-member");
+
+        var personal = social.create(h("second"), "Personal from followed person", null);
+        var shared = social.createOrganization(h("second"), "Two shared interests", null);
+        var followed = social.createOrganization(h("org-owner"), "Followed organization", null);
+        var general = social.create(h("new-member"), "General post", null);
+        var own = create("My own post");
+        jdbc.update(
+                """
+                UPDATE public.posts SET created_at = CASE
+                    WHEN id = ? THEN TIMESTAMPTZ '2026-11-20 00:00:00Z'
+                    WHEN id IN (?, ?) THEN TIMESTAMPTZ '2026-11-21 00:00:00Z'
+                    WHEN id = ? THEN TIMESTAMPTZ '2026-11-22 00:00:00Z'
+                    ELSE TIMESTAMPTZ '2026-11-23 00:00:00Z'
+                END
+                """,
+                personal.id(),
+                shared.id(),
+                followed.id(),
+                general.id());
+        jdbc.update(
+                "INSERT INTO public.user_interests VALUES (?,?), (?,?)",
+                user,
+                food,
+                user,
+                environment);
+        jdbc.update(
+                "INSERT INTO public.organization_interests VALUES (?,?), (?,?)",
+                interestOrg,
+                food,
+                interestOrg,
+                environment);
+        jdbc.update(
+                "INSERT INTO public.user_follows (follower_user_id,followed_user_id) VALUES (?,?)",
+                user,
+                other);
+        jdbc.update(
+                "INSERT INTO public.organization_follows (follower_user_id,organization_id) VALUES (?,?)",
+                user,
+                followedOrg);
+        social.interaction(h("first"), shared.id(), "LIKE", true);
+        social.interaction(h("first"), shared.id(), "SAVE", true);
+        social.comment(h("second"), shared.id(), "One comment");
+
+        var tied =
+                List.of(shared.id().toString(), followed.id().toString()).stream()
+                        .sorted(Comparator.reverseOrder())
+                        .toList();
+        var chronological =
+                List.of(
+                        own.id().toString(),
+                        general.id().toString(),
+                        tied.get(0),
+                        tied.get(1),
+                        personal.id().toString());
+        assertThat(feedIds(discovery("first", ""))).containsExactlyElementsOf(chronological);
+        assertThat(discovery("first", "").path("items").get(0).has("following")).isFalse();
+        assertThat(feedIds(discovery("first", "sort=newest")))
+                .containsExactlyElementsOf(chronological);
+        assertThat(feedIds(discovery("new-member", "sort=recommended")))
+                .containsExactlyElementsOf(chronological);
+
+        var first = discovery("first", "sort=recommended&size=2&page=0");
+        var second = discovery("first", "sort=recommended&size=2&page=1");
+        var third = discovery("first", "sort=recommended&size=2&page=2");
+        assertThat(feedIds(first)).containsExactlyElementsOf(tied);
+        assertThat(first.path("hasNext").asBoolean()).isTrue();
+        assertThat(feedIds(second)).containsExactly(personal.id().toString(), own.id().toString());
+        assertThat(second.path("hasNext").asBoolean()).isTrue();
+        assertThat(feedIds(third)).containsExactly(general.id().toString());
+        assertThat(third.path("hasNext").asBoolean()).isFalse();
+
+        var item =
+                discovery("first", "sort=recommended&following=not-following&recommendedOnly=true")
+                        .path("items")
+                        .get(0);
+        assertThat(item.path("id").asString()).isEqualTo(shared.id().toString());
+        assertThat(item.path("organization").path("name").asString())
+                .isEqualTo("Interest organization");
+        assertThat(item.path("following").asBoolean())
+                .isFalse(); // The viewer follows the actor only.
+        assertThat(item.path("recommendationReasons").size()).isEqualTo(1);
+        assertThat(item.path("recommendationReasons").get(0).path("type").asString())
+                .isEqualTo("MATCHED_INTEREST");
+        assertThat(item.path("recommendationReasons").get(0).path("interestName").asString())
+                .isEqualTo("Environment & Outdoors");
+        assertThat(item.path("likeCount").asLong()).isEqualTo(1);
+        assertThat(item.path("commentCount").asLong()).isEqualTo(1);
+        assertThat(item.path("liked").asBoolean()).isTrue();
+        assertThat(item.path("saved").asBoolean()).isTrue();
+        assertThat(item.has("post")).isFalse();
+
+        assertThat(feedIds(discovery("first", "following=following&sort=recommended")))
+                .containsExactly(followed.id().toString(), personal.id().toString());
+        assertThat(feedIds(discovery("first", "following=not-following&authorType=member")))
+                .containsExactly(general.id().toString());
+        assertThat(
+                        feedIds(
+                                discovery(
+                                        "first",
+                                        "recommendedOnly=true&authorType=organization&interestIds="
+                                                + food
+                                                + ","
+                                                + environment
+                                                + ","
+                                                + food)))
+                .containsExactly(shared.id().toString());
+        assertThat(feedIds(discovery("first", "authorType=member&interestIds=" + food))).isEmpty();
+        assertThat(feedIds(discovery("new-member", "recommendedOnly=true"))).isEmpty();
+
+        jdbc.update(
+                "INSERT INTO public.organization_follows (follower_user_id,organization_id) VALUES (?,?)",
+                user,
+                interestOrg);
+        var both =
+                discovery(
+                        "first", "authorType=organization&following=following&interestIds=" + food);
+        assertThat(feedIds(both)).containsExactly(shared.id().toString());
+        var reasons = both.path("items").get(0).path("recommendationReasons");
+        assertThat(reasons.size()).isEqualTo(2);
+        assertThat(reasons.get(0).path("type").asString()).isEqualTo("FOLLOWED_AUTHOR");
+        assertThat(reasons.get(1).path("type").asString()).isEqualTo("MATCHED_INTEREST");
+    }
+
+    private JsonNode discovery(String token, String query) throws Exception {
+        var result =
+                mvc.perform(
+                                get("/api/posts" + (query.isEmpty() ? "" : "?" + query))
+                                        .header("Authorization", "Bearer " + token))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string("Cache-Control", "no-store"))
+                        .andReturn();
+        return json.readTree(result.getResponse().getContentAsString());
+    }
+
+    private static List<String> feedIds(JsonNode page) {
+        var ids = new ArrayList<String>();
+        for (var item : page.path("items")) ids.add(item.path("id").asString());
+        return ids;
     }
 
     @Test

@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import edu.gatech.sip6321.account.*;
+import edu.gatech.sip6321.account.interests.InterestRepository;
+import edu.gatech.sip6321.account.interests.UnknownInterestException;
 import edu.gatech.sip6321.auth.*;
 import edu.gatech.sip6321.organization.OrganizationAuthorization;
 import java.time.*;
@@ -30,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
         })
 @Import({
     SocialService.class,
+    FeedDiscoveryService.class,
     OrganizationAuthorization.class,
     ProfileService.class,
     SocialExceptionHandler.class
@@ -40,6 +43,8 @@ class SocialControllerTest {
     @MockitoBean SupabaseAuthClient auth;
     @MockitoBean UserService users;
     @MockitoBean PostRepository posts;
+    @MockitoBean InterestRepository interests;
+    @MockitoBean FeedDiscoveryRepository feedDiscovery;
     @MockitoBean CommentRepository comments;
     @MockitoBean InteractionRepository interactions;
     @MockitoBean PostImageStorage storage;
@@ -209,6 +214,7 @@ class SocialControllerTest {
                                 .contentType("application/json")
                                 .content("{\"textContent\":\"Hello\"}"),
                         get("/api/posts"),
+                        get("/api/posts").param("sort", "recommended"),
                         get(path),
                         patch(path).contentType("application/json").content("{}"),
                         delete(path),
@@ -228,7 +234,35 @@ class SocialControllerTest {
                     .andExpect(status().isUnauthorized())
                     .andExpect(header().string("WWW-Authenticate", "Bearer"))
                     .andExpect(header().string("Cache-Control", "no-store"));
-        verifyNoInteractions(posts, comments, interactions, storage);
+        verifyNoInteractions(posts, comments, interactions, storage, interests, feedDiscovery);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "sort=soonest", "sort=", "authorType=administrator", "following=true",
+                "recommendedOnly=yes", "interestIds=", "interestIds=bad", "page=-1&sort=newest"
+            })
+    void rejectsInvalidDiscoveryOptions(String options) throws Exception {
+        mvc.perform(get("/api/posts?" + options).header("Authorization", "Bearer test"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        verifyNoInteractions(interests, feedDiscovery);
+    }
+
+    @Test
+    void validatesCatalogBeforeSearchingFeed() throws Exception {
+        var id = UUID.randomUUID();
+        doThrow(new UnknownInterestException()).when(interests).requireKnownIds(Set.of(id));
+
+        mvc.perform(
+                        get("/api/posts")
+                                .param("interestIds", id.toString())
+                                .header("Authorization", "Bearer test"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("UNKNOWN_INTEREST"));
+        verifyNoInteractions(feedDiscovery);
     }
 
     @Test

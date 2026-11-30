@@ -13,9 +13,11 @@ import tools.jackson.databind.JsonNode;
 @RequestMapping(produces = "application/json")
 public class SocialController {
     private final SocialService social;
+    private final FeedDiscoveryService discovery;
 
-    public SocialController(SocialService social) {
+    public SocialController(SocialService social, FeedDiscoveryService discovery) {
         this.social = social;
+        this.discovery = discovery;
     }
 
     private List<String> auth(HttpHeaders headers) {
@@ -71,11 +73,31 @@ public class SocialController {
     }
 
     @GetMapping("/api/posts")
-    public ResponseEntity<SocialPage<PostResponse>> feed(
+    public ResponseEntity<SocialPage<?>> feed(
             @RequestHeader HttpHeaders headers,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return ok(social.feed(auth(headers), page, size, false));
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String authorType,
+            @RequestParam(required = false) String following,
+            @RequestParam(required = false) String interestIds,
+            @RequestParam(required = false) String recommendedOnly) {
+        if (sort == null
+                && authorType == null
+                && following == null
+                && interestIds == null
+                && recommendedOnly == null)
+            return ok(social.feed(auth(headers), page, size, false));
+        return ok(
+                discovery.discover(
+                        auth(headers),
+                        page,
+                        size,
+                        sort,
+                        authorType,
+                        following,
+                        interestIds,
+                        recommendedOnly));
     }
 
     @GetMapping("/api/posts/{postId}")

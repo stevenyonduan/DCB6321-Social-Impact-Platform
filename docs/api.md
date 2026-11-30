@@ -154,6 +154,14 @@ Apply it once to the target database before the backend release that uses it, an
 the backend database role has the required table access. When a merge triggers deployment, apply
 the reviewed migration before merging. The tables are accessed through the backend.
 
+## Personalized community feed
+
+`GET /api/posts` supports optional `sort`, `authorType`, `following`, `interestIds`, and
+`recommendedOnly` discovery parameters. The recommended group includes followed authors and
+interest-matched organizations. Filters and ordering run before pagination. Discovery items
+include the viewer's follow status and recommendation reasons. Requests without discovery
+parameters retain the existing chronological response. [Feed discovery contract](../backend/SOCIAL_POSTS.md#personalized-feed-discovery).
+
 ## Personal and organization posts and interactions
 
 The [social posts contract](../backend/SOCIAL_POSTS.md) documents authenticated backend-only

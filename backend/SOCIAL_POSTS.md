@@ -12,6 +12,39 @@ the Iteration Plan requirement and must be revisited when that authentication fe
 notifications, replies, comment editing, share counts and share-event storage. This does **not**
 complete every SCRUM-12 acceptance criterion. No organization membership table is added.
 
+## Personalized feed discovery
+
+`GET /api/posts` accepts the existing page and size plus optional discovery controls. Requests
+with none of the discovery controls retain the chronological feed and its original response.
+
+| Parameter | Accepted values |
+| --- | --- |
+| `sort` | `newest` (API default) or `recommended` |
+| `authorType` | `member` or `organization`. Omit for both. |
+| `following` | `following` or `not-following`. Omit for both. |
+| `interestIds` | Comma-separated catalog UUIDs. Omit for all interests. |
+| `recommendedOnly` | `true` or `false` (default). |
+
+The recommended group consists of posts from followed people, followed organizations, and
+organizations whose interests overlap the viewer's. Recommended sort shows that group first.
+Both groups sort by creation time descending and post UUID descending. The optional
+`recommendedOnly=true` restricts results to the same group in either sort. A viewer without
+follows or interests still sees all posts by default. Filters combine before pagination.
+Interest filters match any selected catalog interest on the publishing organization. Personal
+posts have no interest tags. Follow filters use the visible author, and `not-following`
+excludes the viewer's own personal posts.
+
+Discovery items add `following` and `recommendationReasons` to the usual post fields. Reasons
+are `{"type":"FOLLOWED_AUTHOR"}` and `{"type":"MATCHED_INTEREST","interestId":"<UUID>","interestName":"Food Access"}`.
+At most one matching interest is shown, selected by case-insensitive catalog name and ID.
+Both reasons can appear on one post. An item outside the recommended group has an empty reason list.
+
+Example: `GET /api/posts?sort=recommended&authorType=organization&following=not-following&page=0&size=20`.
+Invalid options return `400 INVALID_REQUEST`; unknown catalog IDs return `400 UNKNOWN_INTEREST`.
+The verified caller supplies the identity for follows, interests and interaction flags. The query
+uses the existing V007 and V010 relationships and needs no new migration. Saved posts, post
+details and mutations retain their existing API contracts. Home controls are handled by SCRUM-71.
+
 ## API contract
 
 All responses, including errors, use `Cache-Control: no-store`. Send
