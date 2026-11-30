@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Clock, MapPin, SlidersHorizontal } from 'lucide-react';
 import { ApiError } from '../api/auth';
-import { loadInterestCatalog, type Interest } from '../api/interests';
+import type { useDiscoveryInterests } from './useDiscoveryInterests';
 import { canEditOrganization } from '../api/organizations';
 import {
   emptyOpportunityFilters,
@@ -24,7 +24,13 @@ const dateAndTime = new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 });
 
-export function HomeOpportunities({ account }: { account: CommunityAccount }) {
+export function HomeOpportunities({
+  account,
+  interests,
+}: {
+  account: CommunityAccount;
+  interests: ReturnType<typeof useDiscoveryInterests>;
+}) {
   const { accessToken, onUnauthorized } = account;
   const [query, setQuery] = useState({
     page: 0,
@@ -32,8 +38,7 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
     sort: 'soonest' as OpportunitySort,
   });
   const [filterOpen, setFilterOpen] = useState(false);
-  const [catalog, setCatalog] = useState<Interest[] | 'error' | 'retrying'>();
-  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const { catalog, retry } = interests;
   const filterButton = useRef<HTMLButtonElement>(null);
   const { filters } = query;
   const filtered = Boolean(
@@ -80,22 +85,6 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
     return () => controller.abort();
   }, [accessToken, onUnauthorized, query]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadInterestCatalog(accessToken, controller.signal).then(
-      (items) => {
-        if (!controller.signal.aborted) setCatalog(items);
-      },
-      (failure: unknown) => {
-        if (controller.signal.aborted) return;
-        if (failure instanceof ApiError && failure.status === 401)
-          onUnauthorized();
-        else setCatalog('error');
-      },
-    );
-    return () => controller.abort();
-  }, [accessToken, catalogAttempt, onUnauthorized]);
-
   const registration = selected && opportunityWebUrl(selected.registrationUrl);
 
   function closeFilters() {
@@ -113,7 +102,7 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
       <div className="column-heading">
         <h2 id="opportunities-title">Upcoming opportunities</h2>
         <button
-          className="button dialog-cancel opportunity-filter-trigger"
+          className="button dialog-cancel discovery-filter-trigger"
           type="button"
           ref={filterButton}
           aria-haspopup="dialog"
@@ -236,10 +225,7 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
           filters={filters}
           sort={query.sort}
           catalog={catalog}
-          onRetryCatalog={() => {
-            setCatalog('retrying');
-            setCatalogAttempt((value) => value + 1);
-          }}
+          onRetryCatalog={retry}
           onClose={closeFilters}
           onApply={applyFilters}
         />

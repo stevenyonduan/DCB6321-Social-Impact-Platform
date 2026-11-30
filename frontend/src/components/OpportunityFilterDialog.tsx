@@ -1,12 +1,14 @@
-import { useId, useRef, useState, type CSSProperties } from 'react';
-import { X } from 'lucide-react';
-import type { Interest } from '../api/interests';
+import { useId, useState, type CSSProperties } from 'react';
 import {
   emptyOpportunityFilters,
   type OpportunityFilters,
   type OpportunitySort,
 } from '../api/opportunities';
-import { FormDialog } from './FormDialog';
+import {
+  DiscoveryFilterDialog,
+  DiscoveryInterestOptions,
+} from './DiscoveryFilterDialog';
+import type { DiscoveryCatalog } from './useDiscoveryInterests';
 
 const dayMilliseconds = 86_400_000;
 const dateWindowDays = 90;
@@ -37,7 +39,7 @@ export function OpportunityFilterDialog({
 }: {
   filters: OpportunityFilters;
   sort: OpportunitySort;
-  catalog: Interest[] | 'error' | 'retrying';
+  catalog: DiscoveryCatalog;
   onRetryCatalog: () => void;
   onClose: () => void;
   onApply: (filters: OpportunityFilters, sort: OpportunitySort) => void;
@@ -46,7 +48,6 @@ export function OpportunityFilterDialog({
   const [selectedInterests, setSelectedInterests] = useState(
     filters.interestIds,
   );
-  const [limitedInterests] = useState(!Array.isArray(catalog));
   const [today] = useState(() =>
     Date.parse(new Date().toISOString().slice(0, 10)),
   );
@@ -63,7 +64,6 @@ export function OpportunityFilterDialog({
         ? noEnd
         : 30,
   );
-  const closeButton = useRef<HTMLButtonElement>(null);
   const dateNote = useId();
   const from = displayDate.format(today + start * dayMilliseconds);
   const to =
@@ -72,14 +72,10 @@ export function OpportunityFilterDialog({
       : displayDate.format(today + end * dayMilliseconds);
 
   return (
-    <FormDialog
-      title="Filter & sort"
-      className="opportunity-filter-dialog"
-      initialFocus={closeButton}
-      busy={false}
+    <DiscoveryFilterDialog
       onClose={onClose}
-      onSubmit={(event) => {
-        event.preventDefault();
+      onClear={() => onApply(emptyOpportunityFilters, 'soonest')}
+      onApply={() => {
         const interestIds = Array.isArray(catalog)
           ? selectedInterests.filter((id) =>
               catalog.some((item) => item.id === id),
@@ -95,16 +91,7 @@ export function OpportunityFilterDialog({
         );
       }}
     >
-      <button
-        ref={closeButton}
-        className="dialog-close opportunity-filter-close"
-        type="button"
-        aria-label="Close filter and sort"
-        onClick={onClose}
-      >
-        <X aria-hidden="true" />
-      </button>
-      <label className="opportunity-sort">
+      <label className="discovery-filter-select">
         Sort by
         <select
           value={selectedSort}
@@ -118,55 +105,12 @@ export function OpportunityFilterDialog({
           <option value="recommended">Recommended for you</option>
         </select>
       </label>
-      <fieldset className="interest-picker">
-        <legend>Interests</legend>
-        <div
-          className={
-            limitedInterests ? 'opportunity-filter-interest-retry' : undefined
-          }
-        >
-          {catalog === 'error' ? (
-            <>
-              <p className="form-error" role="alert">
-                Couldn’t load interests.
-              </p>
-              <button
-                className="button dialog-cancel"
-                type="button"
-                onClick={onRetryCatalog}
-              >
-                Try again
-              </button>
-            </>
-          ) : catalog === 'retrying' ? (
-            <p className="profile-empty" role="status">
-              Loading interests…
-            </p>
-          ) : !catalog.length ? (
-            <p className="profile-empty">No interests are available.</p>
-          ) : (
-            <div className="interest-options">
-              {catalog.map(({ id, name }) => (
-                <label key={id} className="interest-option">
-                  <input
-                    type="checkbox"
-                    checked={selectedInterests.includes(id)}
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      setSelectedInterests((current) =>
-                        checked
-                          ? [...current, id]
-                          : current.filter((selected) => selected !== id),
-                      );
-                    }}
-                  />
-                  {name}
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
-      </fieldset>
+      <DiscoveryInterestOptions
+        catalog={catalog}
+        selected={selectedInterests}
+        onChange={setSelectedInterests}
+        onRetry={onRetryCatalog}
+      />
       <fieldset>
         <legend>Date range</legend>
         <label className="interest-option">
@@ -240,18 +184,6 @@ export function OpportunityFilterDialog({
           Dates use the event’s start date in UTC.
         </p>
       </fieldset>
-      <div className="organization-form-actions">
-        <button
-          className="button dialog-cancel"
-          type="button"
-          onClick={() => onApply(emptyOpportunityFilters, 'soonest')}
-        >
-          Clear all
-        </button>
-        <button className="button primary" type="submit">
-          Apply
-        </button>
-      </div>
-    </FormDialog>
+    </DiscoveryFilterDialog>
   );
 }

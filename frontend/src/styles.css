@@ -971,6 +971,21 @@ input::placeholder {
   font-size: 12px;
   font-weight: 600;
 }
+.post-author-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.compact-follow .text-link svg {
+  width: 13px;
+  height: 13px;
+}
+.post-recommendation {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
 .post-author p {
   font-size: 10px;
   color: var(--muted);
@@ -1208,16 +1223,16 @@ input::placeholder {
   max-height: calc(100dvh - 40px);
   overflow: auto;
 }
-.opportunity-filter-trigger {
+.discovery-filter-trigger {
   flex: none;
   padding: 7px 10px;
   font-size: 12px;
   white-space: nowrap;
 }
-.opportunity-filter-trigger[data-active='true'] {
+.discovery-filter-trigger[data-active='true'] {
   border-color: var(--green);
 }
-.opportunity-filter-trigger svg {
+.discovery-filter-trigger svg {
   width: 15px;
   height: 15px;
 }
@@ -1225,7 +1240,7 @@ input::placeholder {
   color: var(--muted);
   font-size: 12px;
 }
-.preview-dialog.opportunity-filter-dialog {
+.preview-dialog.discovery-filter-dialog {
   position: fixed;
   inset: 0 0 0 auto;
   margin: auto 16px auto auto;
@@ -1233,14 +1248,14 @@ input::placeholder {
   max-width: 540px;
   max-height: calc(100dvh - 32px);
 }
-.opportunity-filter-dialog h2 {
+.discovery-filter-dialog h2 {
   margin: 0 32px 18px 0;
 }
-.opportunity-filter-dialog .opportunity-filter-close {
+.discovery-filter-dialog .discovery-filter-close {
   position: absolute;
   inset: 20px 20px auto auto;
 }
-.opportunity-filter-dialog .opportunity-sort {
+.discovery-filter-dialog .discovery-filter-select {
   display: grid;
   gap: 6px;
   margin-bottom: 18px;
@@ -1248,7 +1263,7 @@ input::placeholder {
   font-size: 14px;
   font-weight: 600;
 }
-.opportunity-sort select {
+.discovery-filter-select select {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -1258,24 +1273,28 @@ input::placeholder {
   font: inherit;
   font-weight: 400;
 }
-.opportunity-filter-dialog fieldset + fieldset {
+.discovery-filter-dialog fieldset + fieldset,
+.discovery-filter-dialog .feed-recommended-only {
   margin-top: 18px;
 }
-.opportunity-filter-dialog legend {
+.discovery-filter-dialog .feed-recommended-only {
+  margin-bottom: 16px;
+}
+.discovery-filter-dialog legend {
   margin-bottom: 8px;
   color: var(--green);
   font-size: 14px;
   font-weight: 600;
 }
-.opportunity-filter-dialog .interest-options {
+.discovery-filter-dialog .interest-options {
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 500px) {
-  .opportunity-filter-dialog .interest-options {
+  .discovery-filter-dialog .interest-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.opportunity-filter-interest-retry {
+.discovery-interest-retry {
   height: 8rem;
   overflow: auto;
 }
@@ -1364,10 +1383,10 @@ input::placeholder {
   line-height: 1.35;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .opportunity-filter-dialog[open] {
-    animation: opportunity-filter-enter 180ms ease-out;
+  .discovery-filter-dialog[open] {
+    animation: discovery-filter-enter 180ms ease-out;
   }
-  @keyframes opportunity-filter-enter {
+  @keyframes discovery-filter-enter {
     from {
       opacity: 0;
       transform: translateX(20px);

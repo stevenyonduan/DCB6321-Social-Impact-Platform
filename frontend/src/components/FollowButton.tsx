@@ -14,12 +14,20 @@ export function FollowButton({
   name,
   accessToken,
   onUnauthorized,
+  currentFollowing,
+  onFollowChange,
+  compact = false,
 }: FollowTarget & {
   name: string;
   accessToken: string;
   onUnauthorized: () => void;
+  currentFollowing?: boolean;
+  onFollowChange?: (following: boolean) => void;
+  compact?: boolean;
 }) {
-  const [following, setFollowing] = useState<boolean | 'error' | 'missing'>();
+  const [loaded, setFollowing] = useState<boolean | 'error' | 'missing'>();
+  const following =
+    loaded === 'missing' ? loaded : (currentFollowing ?? loaded);
   const [attempt, setAttempt] = useState(0);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,7 +39,7 @@ export function FollowButton({
 
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
-    if (pending.current) return;
+    if (pending.current || currentFollowing !== undefined) return;
     const controller = new AbortController();
     statusLoad.current = controller;
     void loadFollowStatus({ id, kind }, accessToken, controller.signal).then(
@@ -51,7 +59,7 @@ export function FollowButton({
       },
     );
     return () => controller.abort();
-  }, [accessToken, attempt, id, kind, onUnauthorized]);
+  }, [accessToken, attempt, currentFollowing, id, kind, onUnauthorized]);
 
   function closeConfirmation() {
     setConfirm(false);
@@ -73,6 +81,7 @@ export function FollowButton({
       await updateFollow(target, next, accessToken, signal);
       if (signal.aborted) return;
       setFollowing(next);
+      onFollowChange?.(next);
       if (!next) closeConfirmation();
     } catch (failure) {
       if (signal.aborted) return;
@@ -95,6 +104,7 @@ export function FollowButton({
           const saved = await loadFollowStatus(target, accessToken, signal);
           if (signal.aborted) return;
           setFollowing(saved);
+          onFollowChange?.(saved);
           if (saved === next) {
             if (!next) closeConfirmation();
             return;
@@ -153,10 +163,16 @@ export function FollowButton({
   }
 
   return (
-    <div className="profile-follow">
+    <div
+      className={compact ? 'profile-follow compact-follow' : 'profile-follow'}
+    >
       <button
         ref={trigger}
-        className={`button ${following ? 'dialog-cancel' : 'primary'}`}
+        className={
+          compact
+            ? 'text-link'
+            : `button ${following ? 'dialog-cancel' : 'primary'}`
+        }
         type="button"
         disabled={following === undefined || busy}
         aria-busy={following === undefined || busy}

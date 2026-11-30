@@ -2,6 +2,26 @@ import { ApiError, object, request, type Profile } from './auth';
 import { canEditOrganization } from './organizations';
 import { isAuthorSummary, type AuthorSummary } from './members';
 
+export type RecommendationReason =
+  | { type: 'FOLLOWED_AUTHOR' }
+  | { type: 'MATCHED_INTEREST'; interestId: string; interestName: string };
+
+export type FeedFilters = {
+  sort: 'recommended' | 'newest';
+  authorType: '' | 'member' | 'organization';
+  following: '' | 'following' | 'not-following';
+  interestIds: string[];
+  recommendedOnly: boolean;
+};
+
+export const defaultFeedFilters: FeedFilters = {
+  sort: 'recommended',
+  authorType: '',
+  following: '',
+  interestIds: [],
+  recommendedOnly: false,
+};
+
 export type Post = {
   authorType?: 'MEMBER' | 'ORGANIZATION';
   organizationId?: string | null;
@@ -16,6 +36,8 @@ export type Post = {
   commentCount: number;
   liked: boolean;
   saved: boolean;
+  following?: boolean;
+  recommendationReasons?: RecommendationReason[];
 };
 
 export function canManagePost(post: Post, profile: Profile) {
@@ -101,6 +123,27 @@ function isPost(value: unknown): value is Post {
   );
 }
 
+type DiscoveryPost = Post & {
+  following: boolean;
+  recommendationReasons: RecommendationReason[];
+};
+
+function isDiscoveryPost(value: unknown): value is DiscoveryPost {
+  return (
+    isPost(value) &&
+    typeof value.following === 'boolean' &&
+    Array.isArray(value.recommendationReasons) &&
+    value.recommendationReasons.every(
+      (reason) =>
+        object(reason) &&
+        (reason.type === 'FOLLOWED_AUTHOR' ||
+          (reason.type === 'MATCHED_INTEREST' &&
+            isId(reason.interestId) &&
+            isId(reason.interestName))),
+    )
+  );
+}
+
 function isComment(value: unknown, postId: string): value is PostComment {
   return (
     object(value) &&
@@ -132,9 +175,12 @@ function readPage<T>(
   token: string,
   validate: (item: unknown) => item is T,
   signal: AbortSignal,
+  options?: URLSearchParams,
 ) {
+  const query = new URLSearchParams({ page: String(page), size: String(size) });
+  options?.forEach((value, key) => query.set(key, value));
   return request(
-    `${path}?page=${page}&size=${size}`,
+    `${path}?${query}`,
     { headers: headers(token) },
     (value): value is Page<T> =>
       object(value) &&
@@ -165,6 +211,21 @@ async function readCollection<T extends { id: string }>(
 
 export function loadFeed(page: number, token: string, signal: AbortSignal) {
   return readPage('/posts', page, 20, token, isPost, signal);
+}
+
+export function loadPersonalizedFeed(
+  page: number,
+  filters: FeedFilters,
+  token: string,
+  signal: AbortSignal,
+) {
+  const options = new URLSearchParams({ sort: filters.sort });
+  if (filters.authorType) options.set('authorType', filters.authorType);
+  if (filters.following) options.set('following', filters.following);
+  if (filters.interestIds.length)
+    options.set('interestIds', filters.interestIds.join(','));
+  if (filters.recommendedOnly) options.set('recommendedOnly', 'true');
+  return readPage('/posts', page, 20, token, isDiscoveryPost, signal, options);
 }
 
 export function loadSavedPosts(token: string, signal: AbortSignal) {

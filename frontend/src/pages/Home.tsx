@@ -2,8 +2,13 @@ import { MapPin } from 'lucide-react';
 import type { CommunityAccount } from '../components/CommunityPost';
 import { CommunityPosts } from '../components/CommunityPosts';
 import { HomeOpportunities } from '../components/HomeOpportunities';
+import { useDiscoveryInterests } from '../components/useDiscoveryInterests';
 
 export function Home({ account }: { account: CommunityAccount }) {
+  const interests = useDiscoveryInterests(
+    account.accessToken,
+    account.onUnauthorized,
+  );
   return (
     <>
       <section className="home-welcome">
@@ -22,13 +27,9 @@ export function Home({ account }: { account: CommunityAccount }) {
       <div className="content-width home-body">
         <div className="feed-layout">
           <section className="feed-column" aria-labelledby="feed-title">
-            <div className="column-heading">
-              <h2 id="feed-title">Your community</h2>
-              <span>Recent posts</span>
-            </div>
-            <CommunityPosts account={account} />
+            <CommunityPosts account={account} interests={interests} />
           </section>
-          <HomeOpportunities account={account} />
+          <HomeOpportunities account={account} interests={interests} />
         </div>
       </div>
     </>
