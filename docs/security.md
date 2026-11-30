@@ -1,5 +1,18 @@
 # Security and privacy
 
+## Authenticated search visibility (SCRUM-67)
+
+The [search API](../backend/SEARCH.md) reuses verified Supabase identity and provisioned-account
+checks. All members, including managers and the caller, are discoverable through approved member
+fields. People matching excludes email, roles, private organization association and personal
+interest selections. Organizations retain existing visibility regardless of verification status;
+global opportunity search includes only starts strictly after the server cutoff. Only approved
+names/titles, bios/descriptions and organizer interest labels affect matching. Venue, registration
+URLs and creator information are excluded. Parameterized backend SQL applies ranking and paging;
+responses expose existing allowlisted DTOs and private image references, never signed URLs or
+internal scores. Search adds no account writes, browser grants, RLS/Storage changes or query logs.
+All search successes and errors use no-store. Keep query strings and tokens out of request logs.
+
 > **Current SCRUM-31 contract:** [Email verification and deferred provisioning](../backend/EMAIL_VERIFICATION.md)
 > supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
 > descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification

@@ -1,5 +1,8 @@
 # Social Impact Platform — SIP6321
 
+Backend free-text search for people, organizations and upcoming opportunities is documented in
+[SCRUM-67 search API and frontend handoff](backend/SEARCH.md).
+
 SCRUM-31 changes signup to email verification before password login and deferred profile creation.
 See [email verification](backend/EMAIL_VERIFICATION.md) for current API, mandatory Supabase
 confirmation/SMTP configuration, explicit rollout cutoff, accepted configuration limitation,

@@ -1,5 +1,17 @@
 # API and interfaces — Detailed Design Document requirements
 
+## Free-text search (SCRUM-67)
+
+Authenticated provisioned members can GET `/api/search/people`, `/api/search/organizations`
+or `/api/search/opportunities` with required `q` and optional `page` (default 0, max 10000)
+and `size` (default 20, range 1–100). Responses are `{items,page,size,hasNext}`, use existing
+member/organization/opportunity-card fields and `Cache-Control: no-store`; valid empty results
+return 200. Queries normalize case/Unicode whitespace and allow up to 200 Unicode code points.
+Exact names/titles rank first, literal partial matches next, then English PostgreSQL full-text
+matches in approved bios/descriptions and organizer interest labels. Only upcoming opportunities
+are eligible. Private personal interests, emails and account permissions are excluded.
+See [search contracts, errors, examples and frontend handoff](../backend/SEARCH.md).
+
 > **Current SCRUM-31 contract:** [Email verification and deferred provisioning](../backend/EMAIL_VERIFICATION.md)
 > supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
 > descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification
