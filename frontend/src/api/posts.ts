@@ -1,4 +1,5 @@
-import { ApiError, object, request } from './auth';
+import { ApiError, object, request, type Profile } from './auth';
+import { canEditOrganization } from './organizations';
 import { isAuthorSummary, type AuthorSummary } from './members';
 
 export type Post = {
@@ -16,6 +17,15 @@ export type Post = {
   liked: boolean;
   saved: boolean;
 };
+
+export function canManagePost(post: Post, profile: Profile) {
+  return post.authorType === 'ORGANIZATION'
+    ? Boolean(
+        post.organizationId &&
+        canEditOrganization(profile, post.organizationId),
+      )
+    : post.authorId === profile.id;
+}
 
 export type PostComment = {
   id: string;

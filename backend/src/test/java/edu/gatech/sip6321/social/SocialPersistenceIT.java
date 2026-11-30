@@ -249,8 +249,8 @@ class SocialPersistenceIT {
         mvc.perform(
                         delete(path(b.id()) + "/comments/" + c.id())
                                 .header("Authorization", "Bearer first"))
-                .andExpect(status().isForbidden());
-        social.deleteComment(h("second"), b.id(), c.id());
+                .andExpect(status().isNoContent());
+        assertThat(social.comments(h("first"), b.id(), 0, 20).items()).isEmpty();
         assertThat(social.get(h("first"), b.id()).commentCount()).isZero();
         assertThatThrownBy(() -> social.comment(h("first"), UUID.randomUUID(), "Hi"))
                 .isInstanceOf(SocialFailure.class);
@@ -786,33 +786,50 @@ class SocialPersistenceIT {
     }
 
     @Test
-    void unrelatedManagersVolunteersAndGlobalAdminsCannotMutateOrDeleteOthersComments()
-            throws Exception {
+    void organizationCommentRemovalUsesCurrentMatchingManagerPermissions() throws Exception {
         UUID org = organization("A"), otherOrg = organization("B");
         manager(user, org, "OWNER");
-        var p = social.createOrganization(h("first"), "Organization A", null);
-        manager(other, otherOrg, "OWNER");
-        assertAllPostMutationsForbidden("second", p.id());
-        manager(other, null, null);
-        jdbc.update("UPDATE public.users SET role='ADMIN' WHERE id=?", other);
-        assertAllPostMutationsForbidden("second", p.id());
-        var comment = social.comment(h("second"), p.id(), "Volunteer comment");
-        assertThat(comment.authorId()).isEqualTo(other);
-        assertThatThrownBy(() -> social.deleteComment(h("first"), p.id(), comment.id()))
-                .isInstanceOf(SocialFailure.class)
-                .extracting("status")
-                .isEqualTo(403);
-        social.interaction(h("second"), p.id(), "LIKE", true);
-        social.interaction(h("second"), p.id(), "SAVE", true);
-        var read = social.get(h("second"), p.id());
+        var post = social.createOrganization(h("first"), "Organization A", null);
+        var comment = social.comment(h("second"), post.id(), "Volunteer comment");
+        UUID admin = account("same-admin");
+        manager(admin, org, "ADMIN");
+        UUID unrelated = account("unrelated-manager");
+        manager(unrelated, otherOrg, "OWNER");
+        assertAllPostMutationsForbidden("unrelated-manager", post.id());
+        String commentPath = path(post.id()) + "/comments/" + comment.id();
+        mvc.perform(delete(commentPath).header("Authorization", "Bearer unrelated-manager"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        manager(unrelated, null, null);
+        jdbc.update("UPDATE public.users SET role='ADMIN' WHERE id=?", unrelated);
+        assertAllPostMutationsForbidden("unrelated-manager", post.id());
+        mvc.perform(delete(commentPath).header("Authorization", "Bearer unrelated-manager"))
+                .andExpect(status().isForbidden());
+        social.interaction(h("second"), post.id(), "LIKE", true);
+        social.interaction(h("second"), post.id(), "SAVE", true);
+        var read = social.get(h("second"), post.id());
         assertThat(read.liked()).isTrue();
         assertThat(read.saved()).isTrue();
         assertThat(read.likeCount()).isEqualTo(1);
         assertThat(read.commentCount()).isEqualTo(1);
-        social.deleteComment(h("second"), p.id(), comment.id());
-        assertThat(social.get(h("first"), p.id()).commentCount()).isZero();
         var personal = social.create(h("second"), "Personal volunteer post", null);
         assertAllPostMutationsForbidden("first", personal.id());
+        mvc.perform(delete(commentPath).header("Authorization", "Bearer same-admin"))
+                .andExpect(status().isNoContent());
+        assertThat(social.get(h("second"), post.id()).commentCount()).isZero();
+
+        var ownerRemoval = social.comment(h("second"), post.id(), "Second volunteer comment");
+        social.deleteComment(h("first"), post.id(), ownerRemoval.id());
+        assertThat(social.get(h("second"), post.id()).commentCount()).isZero();
+
+        var own = social.comment(h("second"), post.id(), "Still mine");
+        manager(user, null, null);
+        mvc.perform(
+                        delete(path(post.id()) + "/comments/" + own.id())
+                                .header("Authorization", "Bearer first"))
+                .andExpect(status().isForbidden());
+        social.deleteComment(h("second"), post.id(), own.id());
+        assertThat(social.get(h("second"), post.id()).commentCount()).isZero();
     }
 
     @Test

@@ -54,9 +54,13 @@ public class SocialService {
 
     private Post owned(List<String> headers, UUID id, UUID user) {
         var p = lock(id);
-        if (p.organizationId() == null) p.own(user);
-        else auth.manager(headers, p.organizationId());
+        requirePostControl(headers, p, user);
         return p;
+    }
+
+    private void requirePostControl(List<String> headers, Post post, UUID user) {
+        if (post.organizationId() == null) post.own(user);
+        else auth.manager(headers, post.organizationId());
     }
 
     private PostResponse view(UUID user, UUID id) {
@@ -152,11 +156,11 @@ public class SocialService {
     @Transactional
     public void deleteComment(List<String> headers, UUID post, UUID comment) {
         var user = account(headers);
-        lock(post);
+        var parent = lock(post);
         var c =
                 comments.findByIdAndPostId(comment, post)
                         .orElseThrow(SocialFailure::commentMissing);
-        c.own(user);
+        if (!c.authoredBy(user)) requirePostControl(headers, parent, user);
         comments.delete(c);
         comments.flush();
     }

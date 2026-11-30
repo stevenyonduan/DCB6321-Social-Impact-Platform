@@ -12,6 +12,7 @@ import { memberInitials, memberName, type AuthorSummary } from '../api/members';
 import { MemberAvatar } from './MemberAvatar';
 import { MemberNameLink } from './MemberNameLink';
 import {
+  canManagePost,
   createComment,
   deleteComment,
   loadComments,
@@ -275,6 +276,7 @@ export function CommunityPost({
           postId={post.id}
           account={account}
           now={now}
+          canModerate={canManagePost(post, profile)}
           focusOnOpen={commentsOpen === 'manual'}
           onCount={(commentCount) => onUpdate({ commentCount })}
           onClose={() => {
@@ -292,6 +294,7 @@ function PostComments({
   postId,
   account,
   now,
+  canModerate,
   focusOnOpen,
   onCount,
   onClose,
@@ -300,6 +303,7 @@ function PostComments({
   postId: string;
   account: CommunityAccount;
   now: number;
+  canModerate: boolean;
   focusOnOpen: boolean;
   onCount: (count: number) => void;
   onClose: () => void;
@@ -475,7 +479,7 @@ function PostComments({
                 </time>
                 <p>{comment.content}</p>
               </div>
-              {comment.authorId === profile.id && (
+              {(canModerate || comment.authorId === profile.id) && (
                 <CommentOptions
                   onDelete={(button) => {
                     if (action.current) return;

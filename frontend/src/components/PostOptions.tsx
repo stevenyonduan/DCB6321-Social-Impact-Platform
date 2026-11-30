@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Post } from '../api/posts';
+import { canManagePost, type Post } from '../api/posts';
 import type { CommunityAccount } from './CommunityPost';
 import { ActionMenu } from './ActionMenu';
 import { PostEditor, type PostEditAction } from './PostEditor';
@@ -19,12 +19,7 @@ export function PostOptions({
   const [copyState, setCopyState] = useState<'copied' | 'manual'>();
   const trigger = useRef<HTMLButtonElement>(null);
   const manualLink = useRef<HTMLInputElement>(null);
-  const ownPost =
-    post.authorType === 'ORGANIZATION'
-      ? post.organizationId === account.profile.organizationId &&
-        (account.profile.organizationRole === 'OWNER' ||
-          account.profile.organizationRole === 'ADMIN')
-      : post.authorId === account.profile.id;
+  const ownPost = canManagePost(post, account.profile);
   const link = new URL(
     `/posts/${encodeURIComponent(post.id)}`,
     window.location.origin,
