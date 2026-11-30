@@ -8,7 +8,7 @@ and existing `ProfileService` verification, not client identities or decoded cla
 check is added: the approved signup flow disables confirmation. This is a temporary deviation from
 the Iteration Plan requirement and must be revisited when that authentication feature exists.
 
-**Deferred:** private/group membership feeds (SCRUM-15), organization images, moderation, following,
+**Deferred:** private/group membership feeds (SCRUM-15), organization images, moderation beyond comment deletion, following,
 notifications, replies, comment editing, share counts and share-event storage. This does **not**
 complete every SCRUM-12 acceptance criterion. No organization membership table is added.
 
@@ -57,9 +57,10 @@ Personal post authors alone can change/delete their posts or images. Organizatio
 require a current matching organization OWNER/ADMIN, regardless of the original creator. Former
 admins lose access even to posts they created. Another organization manager, ordinary membership,
 or a global ADMIN role grants no override. All four mutation routes use the same service check
-after locking the post; unauthorized mutations return 403. Only comment authors can delete their
-comments. Comment ID must belong to the URL's post. Missing/deleted posts or mismatched comments
-return 404. Likes, saves and comments work for both post types.
+after locking the post; unauthorized mutations return 403. Comment authors can delete their own
+comments. Personal post authors and current matching organization owners/admins can also remove
+comments from posts they manage. Comment ID must belong to the URL's post. Missing/deleted posts
+or mismatched comments return 404. Likes, saves and comments work for both post types.
 
 Likes and saves use separate composite-key records and independent idempotent PUT/DELETE operations.
 Repeated PUT/DELETE returns 204 for an existing post. A missing post returns 404 even for DELETE.
@@ -479,7 +480,8 @@ setup. Add `Authorization: Bearer <token>`; never put real credentials in docume
 3. Organization B OWNER: try each of the four mutation routes on A's post; expect 403. Attempt to
    pass A's organizationId/forged author/role during creation; expect 400. Valid `/me` creation uses B.
 4. Regular volunteer: organization creation and all organization post mutations return 403. Personal
-   creation, likes, saves and comments still work. Only the comment author can delete their comment.
+   creation, likes, saves and comments still work. Verify the comment author can remove their own
+   comment and a matching organization OWNER or ADMIN can remove other comments under its posts.
 5. Remove A ADMIN using the existing OWNER team workflow. As the former ADMIN, try all four mutation
    routes on their earlier organization post; expect 403. Personal posts remain author-managed.
 6. Check names from multiple organizations, feed pagination/ties and caller-private save flags. Confirm

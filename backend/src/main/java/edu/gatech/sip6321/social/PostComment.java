@@ -44,8 +44,8 @@ public class PostComment {
         return c;
     }
 
-    void own(UUID user) {
-        if (!authorId.equals(user)) throw SocialFailure.forbidden();
+    boolean authoredBy(UUID user) {
+        return authorId.equals(user);
     }
 
     public UUID id() {

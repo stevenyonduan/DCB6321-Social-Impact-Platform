@@ -153,7 +153,7 @@ the reviewed migration before merging. The tables are accessed through the backe
 The [social posts contract](../backend/SOCIAL_POSTS.md) documents authenticated backend-only
 post creation (JSON text or multipart JPEG/PNG), feed and individual retrieval, author editing/deletion,
 image replacement/removal, idempotent LIKE/SAVE, private `/api/users/me/saved-posts`, and text-only
-comment creation/listing/author deletion. Routes are under `/api/posts`; all require an existing
+comment creation/listing/deletion. Routes are under `/api/posts`; all require an existing
 verified application account, including OWNER/ADMIN volunteers. Images have an inclusive 5 MiB
 limit and optional server-only Storage setup. SQL pages return items/page/size/hasNext with bounded
 stable ordering. V006 is additive and manually reviewed/applied; no live migration runs at startup.
@@ -164,8 +164,8 @@ Organization OWNER/ADMIN accounts can publish JSON or multipart posts through
 verified account. Responses add authorType (MEMBER/ORGANIZATION) and organization (ID/name or null);
 for ORGANIZATION render the organization as visible author, retaining authorId/member author for attribution.
 Feed, detail and saved reads include both types; all organization post mutations require a current
-matching OWNER/ADMIN, including when another manager created the post. Comment deletion stays
-author-only. V008 adds the unified feed index without changing V006, foreign keys or RLS.
+matching OWNER/ADMIN, including when another manager created the post. A comment can be deleted by
+its author, the personal post author, or a current matching OWNER/ADMIN for an organization post. V008 adds the unified feed index without changing V006, foreign keys or RLS.
 Private/group membership feeds remain deferred pending SCRUM-15; email-verification enforcement is deferred with
 the approved confirmation-disabled signup flow. This does not claim full SCRUM-12 completion.
 

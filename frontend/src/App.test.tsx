@@ -3117,6 +3117,78 @@ describe('deleting a comment', () => {
   };
 
   it.each([
+    { role: null, manageOrganization: false, allowed: true },
+    { role: 'OWNER', manageOrganization: true, allowed: true },
+    { role: 'ADMIN', manageOrganization: true, allowed: true },
+    { role: 'OWNER', manageOrganization: false, allowed: false },
+  ])(
+    'uses post moderation permissions for $role',
+    async ({ role, manageOrganization, allowed }) => {
+      restore();
+      window.history.replaceState(null, '', `/posts/${postId}`);
+      const viewer = {
+        ...profile,
+        organizationId:
+          role === null ? null : manageOrganization ? organizationId : id,
+        organizationRole: role,
+      };
+      const moderatedPost =
+        role === null
+          ? { ...post, authorId: id }
+          : {
+              ...post,
+              authorId:
+                role === 'OWNER' && !manageOrganization ? id : post.authorId,
+              organizationId,
+              authorType: 'ORGANIZATION',
+              organization: { id: organizationId, name: organization.name },
+            };
+      const otherPath = `${postPath}/comments/${other.id}`;
+      vi.mocked(fetch).mockImplementation(async (url, options) => {
+        if (url === '/api/users/me') return json(viewer);
+        if (url === postPath) return json(moderatedPost);
+        if (url === `${postPath}/comments?page=0&size=100`)
+          return json({
+            items: [other, own],
+            page: 0,
+            size: 100,
+            hasNext: false,
+          });
+        if (url === otherPath && options?.method === 'DELETE')
+          return new Response(null, { status: 204 });
+        throw new Error(`Unexpected URL ${url}`);
+      });
+
+      const user = userEvent.setup();
+      render(<App />);
+      const row = within(
+        (await screen.findByText(other.content)).closest('li')!,
+      );
+      const menu = row.queryByRole('button', { name: 'Comment options' });
+      if (!allowed) {
+        expect(menu).toBeNull();
+        expect(fetch).not.toHaveBeenCalledWith(otherPath, expect.anything());
+        return;
+      }
+      await user.click(menu!);
+      await user.click(screen.getByRole('button', { name: 'Delete comment' }));
+      const dialog = within(
+        screen.getByRole('dialog', { name: 'Delete comment' }),
+      );
+      expect(fetch).not.toHaveBeenCalledWith(otherPath, expect.anything());
+      await user.click(dialog.getByRole('button', { name: 'Delete comment' }));
+
+      await screen.findByText('Comment deleted.');
+      expect(screen.queryByText(other.content)).toBeNull();
+      expect(screen.getByText('0 likes · 1 comment')).toBeTruthy();
+      expect(fetch).toHaveBeenCalledWith(
+        otherPath,
+        expect.objectContaining({ method: 'DELETE' }),
+      );
+    },
+  );
+
+  it.each([
     [204, 'Comment deleted.'],
     [404, 'This comment is no longer available.'],
   ])(
