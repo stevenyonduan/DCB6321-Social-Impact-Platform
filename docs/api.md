@@ -49,9 +49,15 @@ unknown catalog IDs return `400 UNKNOWN_INTEREST`. Missing/invalid tokens return
 Auth and database failures follow the existing sanitized error envelope.
 
 `page` defaults to 0 (0–10000), `size` to 20 (1–100). SQL applies all filters before pagination,
-orders by `event_start ASC, id ASC`, joins organizer names without N+1 lookups, and uses `EXISTS`
+defaults to `event_start ASC, id ASC`, joins organizer names without N+1 lookups, and uses `EXISTS`
 for deduplicated interest matches. A Slice fetches at most size+1 rows with no total count.
 Changing data/time can shift pages between requests.
+
+Optional `sort=soonest` preserves the default. With `sort=recommended`, the query places events
+from organizers the viewer follows or whose interests overlap the viewer’s profile first.
+All other events remain visible. Both groups use `event_start ASC, id ASC`. Ranking happens
+before pagination and uses the authenticated viewer’s existing V007 and V010 relationships.
+Venue text is display-only. Unsupported sort values return `400 INVALID_REQUEST`.
 
 Example: `GET /api/opportunities?startDate=2027-01-01&endDate=2027-01-31&interestIds=28c47059-08bf-421b-843e-4ce33c79b665&page=0&size=20`.
 See [full response examples, validation, frontend guidance and manual verification](../backend/OPPORTUNITIES.md#global-upcoming-discovery).

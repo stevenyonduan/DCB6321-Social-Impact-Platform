@@ -35,9 +35,17 @@ public class OpportunityDiscoveryService {
             String startDate,
             String endDate,
             String interestIds,
+            String sort,
             int page,
             int size) {
-        authorization.account(headers);
+        var member = authorization.account(headers);
+        UUID recommendedFor =
+                switch (sort) {
+                    case null -> null;
+                    case "soonest" -> null;
+                    case "recommended" -> member.id();
+                    default -> throw OpportunityFailure.invalid();
+                };
         if (page < 0 || page > 10000 || size < 1 || size > 100) throw OpportunityFailure.invalid();
         var start = date(startDate);
         var end = date(endDate);
@@ -53,6 +61,7 @@ public class OpportunityDiscoveryService {
                                 ? null
                                 : end.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(),
                         ids,
+                        recommendedFor,
                         PageRequest.of(page, size));
         return new OpportunityListingPage(result.getContent(), page, size, result.hasNext());
     }

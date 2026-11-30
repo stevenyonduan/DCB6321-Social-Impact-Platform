@@ -4,6 +4,7 @@ import type { Interest } from '../api/interests';
 import {
   emptyOpportunityFilters,
   type OpportunityFilters,
+  type OpportunitySort,
 } from '../api/opportunities';
 import { FormDialog } from './FormDialog';
 
@@ -28,17 +29,20 @@ function isoDate(today: number, day: number) {
 
 export function OpportunityFilterDialog({
   filters,
+  sort,
   catalog,
   onRetryCatalog,
   onClose,
   onApply,
 }: {
   filters: OpportunityFilters;
+  sort: OpportunitySort;
   catalog: Interest[] | 'error' | 'retrying';
   onRetryCatalog: () => void;
   onClose: () => void;
-  onApply: (filters: OpportunityFilters) => void;
+  onApply: (filters: OpportunityFilters, sort: OpportunitySort) => void;
 }) {
+  const [selectedSort, setSelectedSort] = useState(sort);
   const [selectedInterests, setSelectedInterests] = useState(
     filters.interestIds,
   );
@@ -69,7 +73,7 @@ export function OpportunityFilterDialog({
 
   return (
     <FormDialog
-      title="Filter opportunities"
+      title="Filter & sort"
       className="opportunity-filter-dialog"
       initialFocus={closeButton}
       busy={false}
@@ -81,22 +85,39 @@ export function OpportunityFilterDialog({
               catalog.some((item) => item.id === id),
             )
           : selectedInterests;
-        onApply({
-          interestIds,
-          startDate: anyDate ? '' : isoDate(today, start),
-          endDate: anyDate || end === noEnd ? '' : isoDate(today, end),
-        });
+        onApply(
+          {
+            interestIds,
+            startDate: anyDate ? '' : isoDate(today, start),
+            endDate: anyDate || end === noEnd ? '' : isoDate(today, end),
+          },
+          selectedSort,
+        );
       }}
     >
       <button
         ref={closeButton}
         className="dialog-close opportunity-filter-close"
         type="button"
-        aria-label="Close filters"
+        aria-label="Close filter and sort"
         onClick={onClose}
       >
         <X aria-hidden="true" />
       </button>
+      <label className="opportunity-sort">
+        Sort by
+        <select
+          value={selectedSort}
+          onChange={(event) => {
+            setSelectedSort(
+              event.target.value === 'recommended' ? 'recommended' : 'soonest',
+            );
+          }}
+        >
+          <option value="soonest">Soonest</option>
+          <option value="recommended">Recommended for you</option>
+        </select>
+      </label>
       <fieldset className="interest-picker">
         <legend>Interests</legend>
         <div
@@ -223,12 +244,12 @@ export function OpportunityFilterDialog({
         <button
           className="button dialog-cancel"
           type="button"
-          onClick={() => onApply(emptyOpportunityFilters)}
+          onClick={() => onApply(emptyOpportunityFilters, 'soonest')}
         >
           Clear all
         </button>
         <button className="button primary" type="submit">
-          Apply filters
+          Apply
         </button>
       </div>
     </FormDialog>

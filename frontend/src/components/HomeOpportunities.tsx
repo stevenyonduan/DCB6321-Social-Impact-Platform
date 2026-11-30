@@ -9,6 +9,7 @@ import {
   opportunityWebUrl,
   type GlobalOpportunity,
   type OpportunityFilters,
+  type OpportunitySort,
 } from '../api/opportunities';
 import type { CommunityAccount } from './CommunityPost';
 import { EventDetailsDialog } from './EventDetailsDialog';
@@ -28,6 +29,7 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
   const [query, setQuery] = useState({
     page: 0,
     filters: emptyOpportunityFilters,
+    sort: 'soonest' as OpportunitySort,
   });
   const [filterOpen, setFilterOpen] = useState(false);
   const [catalog, setCatalog] = useState<Interest[] | 'error' | 'retrying'>();
@@ -37,6 +39,8 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
   const filtered = Boolean(
     filters.startDate || filters.endDate || filters.interestIds.length,
   );
+  const hasCustomView = filtered || query.sort === 'recommended';
+  const filterLoading = filterOpen && catalog === undefined;
   const [result, setResult] = useState<{
     query: typeof query;
     data?: Awaited<ReturnType<typeof listGlobalOpportunities>>;
@@ -52,6 +56,7 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
     void listGlobalOpportunities(
       query.page,
       query.filters,
+      query.sort,
       accessToken,
       controller.signal,
     ).then(
@@ -98,8 +103,8 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
     requestAnimationFrame(() => filterButton.current?.focus());
   }
 
-  function applyFilters(next: OpportunityFilters) {
-    setQuery({ page: 0, filters: next });
+  function applyFilters(next: OpportunityFilters, sort: OpportunitySort) {
+    setQuery({ page: 0, filters: next, sort });
     closeFilters();
   }
 
@@ -112,14 +117,16 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
           type="button"
           ref={filterButton}
           aria-haspopup="dialog"
+          aria-label={
+            !filterLoading && hasCustomView
+              ? 'Filter & sort (active)'
+              : undefined
+          }
+          data-active={hasCustomView}
           onClick={() => setFilterOpen(true)}
         >
           <SlidersHorizontal aria-hidden="true" />{' '}
-          {filterOpen && catalog === undefined
-            ? 'Loading filters…'
-            : filtered
-              ? 'Filters (active)'
-              : 'Filters'}
+          {filterLoading ? 'Loading filters…' : 'Filter & sort'}
         </button>
       </div>
       {!current && <p role="status">Loading opportunities…</p>}
@@ -227,6 +234,7 @@ export function HomeOpportunities({ account }: { account: CommunityAccount }) {
       {filterOpen && catalog !== undefined && (
         <OpportunityFilterDialog
           filters={filters}
+          sort={query.sort}
           catalog={catalog}
           onRetryCatalog={() => {
             setCatalog('retrying');

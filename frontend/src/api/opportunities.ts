@@ -31,6 +31,8 @@ export type Opportunity = OpportunityCard & {
 
 export type GlobalOpportunity = OpportunityCard & { organizationName: string };
 
+export type OpportunitySort = 'soonest' | 'recommended';
+
 export type OpportunityFilters = {
   startDate: string;
   endDate: string;
@@ -123,6 +125,7 @@ function isOpportunityPage<T>(
 export function listGlobalOpportunities(
   page: number,
   filters: OpportunityFilters,
+  sort: OpportunitySort,
   token: string,
   signal: AbortSignal,
 ) {
@@ -131,6 +134,7 @@ export function listGlobalOpportunities(
   if (filters.endDate) query.set('endDate', filters.endDate);
   if (filters.interestIds.length)
     query.set('interestIds', filters.interestIds.join(','));
+  if (sort === 'recommended') query.set('sort', sort);
   return request(
     `/opportunities?${query}`,
     {

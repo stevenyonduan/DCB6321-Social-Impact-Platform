@@ -49,7 +49,7 @@ class OpportunityDiscoveryControllerTest {
         when(user.getId()).thenReturn(USER);
         when(user.getRole()).thenReturn(UserRole.STANDARD);
         when(users.getById(USER)).thenReturn(user);
-        when(listings.upcoming(any(), any(), any(), any(), any()))
+        when(listings.upcoming(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new SliceImpl<>(List.of(), PageRequest.of(0, 20), false));
     }
 
@@ -66,6 +66,7 @@ class OpportunityDiscoveryControllerTest {
                         null,
                         null,
                         Set.of(),
+                        null,
                         PageRequest.of(0, 20));
     }
 
@@ -78,6 +79,7 @@ class OpportunityDiscoveryControllerTest {
                                 .param("startDate", "2027-01-16")
                                 .param("endDate", "2027-01-16")
                                 .param("interestIds", id.toString())
+                                .param("sort", "recommended")
                                 .param("page", "1")
                                 .param("size", "2"))
                 .andExpect(status().isOk());
@@ -87,6 +89,7 @@ class OpportunityDiscoveryControllerTest {
                         eq(Instant.parse("2027-01-16T00:00:00Z")),
                         eq(Instant.parse("2027-01-17T00:00:00Z")),
                         eq(Set.of(id)),
+                        eq(USER),
                         eq(PageRequest.of(1, 2)));
     }
 
@@ -130,7 +133,9 @@ class OpportunityDiscoveryControllerTest {
                 "startDate=",
                 "startDate=2027-02-01&endDate=2027-01-01",
                 "interestIds=bad",
-                "interestIds="
+                "interestIds=",
+                "sort=",
+                "sort=popular"
             })
     void invalidQueriesReturnSafe400(String query) throws Exception {
         mvc.perform(get(ROUTE + "?" + query).header("Authorization", "Bearer member"))
@@ -154,7 +159,7 @@ class OpportunityDiscoveryControllerTest {
 
     @Test
     void sanitizesDatabaseFailuresAndUnsupportedMethods() throws Exception {
-        when(listings.upcoming(any(), any(), any(), any(), any()))
+        when(listings.upcoming(any(), any(), any(), any(), any(), any()))
                 .thenThrow(new DataAccessResourceFailureException("private SQL and token"));
         var result =
                 mvc.perform(get(ROUTE).header("Authorization", "Bearer member"))

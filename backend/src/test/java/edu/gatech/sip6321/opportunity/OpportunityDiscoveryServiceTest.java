@@ -25,7 +25,7 @@ class OpportunityDiscoveryServiceTest {
     @Test
     void directCallsAuthenticateBeforeReadingCatalogOrEvents() {
         when(authorization.account(headers)).thenThrow(ProfileFailure.unauthorized());
-        assertThatThrownBy(() -> service.list(headers, null, null, null, 0, 20))
+        assertThatThrownBy(() -> service.list(headers, null, null, null, null, 0, 20))
                 .isInstanceOf(ProfileFailure.class);
         verifyNoInteractions(interests, listings, clock);
     }
@@ -37,13 +37,13 @@ class OpportunityDiscoveryServiceTest {
         var start = Instant.parse("2027-01-16T00:00:00Z");
         var end = Instant.parse("2027-01-18T00:00:00Z");
         var pageable = PageRequest.of(2, 3);
-        when(listings.upcoming(cutoff, start, end, Set.of(id), pageable))
+        when(listings.upcoming(cutoff, start, end, Set.of(id), null, pageable))
                 .thenReturn(new SliceImpl<>(List.of(), pageable, false));
-        var result = service.list(headers, "2027-01-16", "2027-01-17", id + "," + id, 2, 3);
+        var result = service.list(headers, "2027-01-16", "2027-01-17", id + "," + id, null, 2, 3);
         assertThat(result).isEqualTo(new OpportunityListingPage(List.of(), 2, 3, false));
         verify(authorization).account(headers);
         verify(interests).requireKnownIds(Set.of(id));
-        verify(listings).upcoming(cutoff, start, end, Set.of(id), pageable);
+        verify(listings).upcoming(cutoff, start, end, Set.of(id), null, pageable);
         verify(clock).instant();
     }
 
@@ -85,7 +85,7 @@ class OpportunityDiscoveryServiceTest {
     }
 
     private void assertInvalid(String start, String end, String ids, int page, int size) {
-        assertThatThrownBy(() -> service.list(headers, start, end, ids, page, size))
+        assertThatThrownBy(() -> service.list(headers, start, end, ids, null, page, size))
                 .isInstanceOf(OpportunityFailure.class)
                 .extracting("code")
                 .isEqualTo("INVALID_REQUEST");
