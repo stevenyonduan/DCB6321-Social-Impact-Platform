@@ -12,6 +12,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { loadInterestCatalog } from './api/interests';
+import { loadFollowStatus } from './api/follows';
+
+vi.mock('./api/follows', () => ({
+  loadFollowStatus: vi.fn(async () => false),
+  updateFollow: vi.fn(async () => undefined),
+}));
 
 vi.mock('./api/interests', () => ({
   loadInterestCatalog: vi.fn(async () => []),
@@ -1397,6 +1403,7 @@ async function fill(mode: 'signup' | 'login' = 'login') {
 beforeEach(() => {
   vi.stubEnv('VITE_API_BASE_URL', '/api');
   vi.mocked(loadInterestCatalog).mockReset().mockResolvedValue([]);
+  vi.mocked(loadFollowStatus).mockReset().mockResolvedValue(false);
   window.history.replaceState(null, '', '/');
   localStorage.clear();
   sessionStorage.clear();
@@ -2730,6 +2737,57 @@ describe('member profiles', () => {
 
     view.unmount();
     expect(revoke).toHaveBeenCalledWith(photoSrc);
+  });
+
+  it('renders Follow in other profiles’ banners and hides it on your own member route', async () => {
+    restore();
+    window.history.replaceState(null, '', path);
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/users/me' || url === `/api/users/${id}`)
+        return json(profile);
+      if (url === memberApi) return json({ ...member, avatarUrl: null });
+      if (url === feedPath) return json(emptyFeed);
+      if (url === `/api${organizationPath}`) return json(organization);
+      if (url === opportunityPath) return json(emptyOpportunities);
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    const { container } = render(<App />);
+    await screen.findByRole('heading', { name: 'Jordan Davis', level: 1 });
+    const memberFollow = within(
+      container.querySelector('.personal-profile-intro')!,
+    ).getByRole('button', { name: 'Follow' });
+    await waitFor(() => expect(memberFollow).toHaveProperty('disabled', false));
+    expect(loadFollowStatus).toHaveBeenCalledWith(
+      { kind: 'member', id: memberId },
+      'access-token',
+      expect.any(AbortSignal),
+    );
+
+    act(() => {
+      window.history.pushState(null, '', `/members/${id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await screen.findByRole('heading', { name: 'Sam Example', level: 1 });
+    expect(screen.queryByRole('button', { name: 'Follow' })).toBeNull();
+    expect(loadFollowStatus).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      window.history.pushState(null, '', organizationPath);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await screen.findByRole('heading', { name: organization.name, level: 1 });
+    const organizationFollow = within(
+      container.querySelector('.organization-intro')!,
+    ).getByRole('button', { name: 'Follow' });
+    await waitFor(() =>
+      expect(organizationFollow).toHaveProperty('disabled', false),
+    );
+    expect(loadFollowStatus).toHaveBeenCalledWith(
+      { kind: 'organization', id: organizationId },
+      'access-token',
+      expect.any(AbortSignal),
+    );
   });
 
   it('preserves a direct member link through sign-in and explains missing profiles', async () => {
