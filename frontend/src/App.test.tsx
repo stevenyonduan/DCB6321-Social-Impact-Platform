@@ -12,7 +12,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { loadInterestCatalog } from './api/interests';
-import { loadFollowStatus } from './api/follows';
+import { loadFollowStatus, updateFollow } from './api/follows';
+import { ApiError } from './api/auth';
 
 vi.mock('./api/follows', () => ({
   loadFollowStatus: vi.fn(async () => false),
@@ -61,6 +62,7 @@ const opportunityPath = `/api${organizationPath}/opportunities?page=0&size=20`;
 const globalOpportunityPath = '/api/opportunities?page=0&size=20';
 const emptyOpportunities = { items: [], page: 0, size: 20, hasNext: false };
 const feedPath = '/api/posts?page=0&size=20';
+const homeFeedPath = `${feedPath}&sort=recommended`;
 const emptyFeed = { items: [], page: 0, size: 20, hasNext: false };
 const organization = {
   id: organizationId,
@@ -104,6 +106,10 @@ function json(body: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
   });
 }
+function discoveryPost<T extends object>(post: T) {
+  return { following: false, recommendationReasons: [], ...post };
+}
+
 function emit(event: string, value: unknown) {
   for (const listener of auth.listeners) listener(event, value);
 }
@@ -708,7 +714,7 @@ describe('organization opportunities', () => {
     };
     vi.mocked(fetch).mockImplementation(async (url, options) => {
       if (url === '/api/users/me') return json(profile);
-      if (url === feedPath) return json(emptyFeed);
+      if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
       if (url === globalOpportunityPath)
         return json({ ...emptyOpportunities, items: [internal, external] });
       if (url === registrationPath) {
@@ -797,7 +803,7 @@ describe('organization opportunities', () => {
     const withoutEnd = `${globalOpportunityPath}&startDate=${dateAt(3)}&interestIds=${interestId}&sort=recommended`;
     vi.mocked(fetch).mockImplementation(async (url) => {
       if (url === '/api/users/me') return json(profile);
-      if (url === feedPath) return json(emptyFeed);
+      if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
       if (url === globalOpportunityPath)
         return json({
           ...emptyOpportunities,
@@ -883,7 +889,7 @@ describe('organization opportunities', () => {
     const recommendedPath = `${globalOpportunityPath}&sort=recommended`;
     vi.mocked(fetch).mockImplementation(async (url) => {
       if (url === '/api/users/me') return json(profile);
-      if (url === feedPath) return json(emptyFeed);
+      if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
       if (url === globalOpportunityPath)
         return json({ ...emptyOpportunities, items: [soonest], hasNext: true });
       if (url === '/api/opportunities?page=1&size=20')
@@ -999,7 +1005,7 @@ describe('organization opportunities', () => {
     vi.mocked(fetch).mockImplementation(async (url) => {
       if (url === '/api/users/me')
         return json({ ...profile, organizationId, organizationRole: 'OWNER' });
-      if (url === feedPath) return json(emptyFeed);
+      if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
       if (url === `/api${organizationPath}`) return json(organization);
       if (url === globalOpportunityPath)
         return json({
@@ -1304,7 +1310,7 @@ describe('organization opportunities', () => {
             organizationId,
             organizationRole: 'OWNER',
           });
-        if (url === feedPath) return json(emptyFeed);
+        if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
         if (url === globalOpportunityPath)
           return json({
             ...emptyOpportunities,
@@ -1486,6 +1492,7 @@ beforeEach(() => {
   vi.stubEnv('VITE_API_BASE_URL', '/api');
   vi.mocked(loadInterestCatalog).mockReset().mockResolvedValue([]);
   vi.mocked(loadFollowStatus).mockReset().mockResolvedValue(false);
+  vi.mocked(updateFollow).mockReset().mockResolvedValue(undefined);
   window.history.replaceState(null, '', '/');
   localStorage.clear();
   sessionStorage.clear();
@@ -1510,7 +1517,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (url: string) => {
       if (url.endsWith('/users/me')) return json(profile);
-      if (url === feedPath) return json(emptyFeed);
+      if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
       if (url === globalOpportunityPath) return json(emptyOpportunities);
       return json(result(), url.endsWith('/signup') ? 201 : 200);
     }),
@@ -1864,8 +1871,11 @@ describe('community posts', () => {
         return new Response(new Uint8Array([1, 2, 3]), {
           headers: { 'Content-Type': 'image/png' },
         });
-      if (url === feedPath)
-        return json({ ...emptyFeed, items: [mine, existing] });
+      if (url === feedPath || url === homeFeedPath)
+        return json({
+          ...emptyFeed,
+          items: [mine, existing].map(discoveryPost),
+        });
       if (url === savedPath)
         return json({ ...emptyFeed, items: [mine], size: 100 });
       if (url === `/api/posts/${mine.id}`) return json(mine);
@@ -1939,6 +1949,180 @@ describe('community posts', () => {
     await waitFor(() => expect(revoke).toHaveBeenCalledWith(photoSrc));
   });
 
+  it('applies combined feed filters, keeps options when paging, and restores defaults', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    const interestId = 'a739afdb-8ed8-4814-a925-278e88c90855';
+    vi.mocked(loadInterestCatalog).mockResolvedValue([
+      { id: interestId, name: 'Food Access' },
+    ]);
+    const filteredQuery = `${feedPath}&sort=newest&authorType=organization&following=not-following&interestIds=${interestId}&recommendedOnly=true`;
+    const filteredPageTwo = filteredQuery.replace('page=0', 'page=1');
+    const matched = discoveryPost({
+      ...existing,
+      id: 'matched',
+      textContent: 'Help pack groceries.',
+    });
+    const more = {
+      ...matched,
+      id: 'more',
+      textContent: 'Second food share opportunity.',
+    };
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === globalOpportunityPath) return json(emptyOpportunities);
+      if (url === homeFeedPath)
+        return json({ ...emptyFeed, items: [discoveryPost(existing)] });
+      if (url === filteredQuery)
+        return json({ ...emptyFeed, items: [matched], hasNext: true });
+      if (url === filteredPageTwo)
+        return json({ ...emptyFeed, page: 1, items: [more] });
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    const feed = within(
+      await screen.findByRole('region', { name: 'Your community' }),
+    );
+    await feed.findByText(existing.textContent);
+    expect(fetch).toHaveBeenCalledWith(homeFeedPath, expect.anything());
+    const trigger = feed.getByRole('button', { name: 'Filter & sort posts' });
+    await user.click(trigger);
+    const panel = within(
+      await screen.findByRole('dialog', { name: 'Filter & sort' }),
+    );
+    expect(panel.getByRole('combobox', { name: 'Sort by' })).toHaveProperty(
+      'value',
+      'recommended',
+    );
+    await user.selectOptions(
+      panel.getByRole('combobox', { name: 'Sort by' }),
+      'newest',
+    );
+    await user.click(
+      panel.getByRole('button', { name: 'Close filter and sort' }),
+    );
+    expect(fetch).not.toHaveBeenCalledWith(
+      `${feedPath}&sort=newest`,
+      expect.anything(),
+    );
+
+    await user.click(trigger);
+    const reopened = within(
+      await screen.findByRole('dialog', { name: 'Filter & sort' }),
+    );
+    expect(reopened.getByRole('combobox', { name: 'Sort by' })).toHaveProperty(
+      'value',
+      'recommended',
+    );
+    await user.selectOptions(
+      reopened.getByRole('combobox', { name: 'Sort by' }),
+      'newest',
+    );
+    await user.selectOptions(
+      reopened.getByRole('combobox', { name: 'Posted by' }),
+      'organization',
+    );
+    await user.selectOptions(
+      reopened.getByRole('combobox', { name: 'Follow status' }),
+      'not-following',
+    );
+    await user.click(reopened.getByRole('checkbox', { name: 'Food Access' }));
+    await user.click(
+      reopened.getByRole('checkbox', { name: 'Recommended only' }),
+    );
+    expect(fetch).not.toHaveBeenCalledWith(filteredQuery, expect.anything());
+    await user.click(reopened.getByRole('button', { name: 'Apply' }));
+    await feed.findByText(matched.textContent);
+    expect(feed.queryByText(existing.textContent)).toBeNull();
+    await user.click(feed.getByRole('button', { name: 'Load more posts' }));
+    await feed.findByText(more.textContent);
+    expect(fetch).toHaveBeenCalledWith(filteredPageTwo, expect.anything());
+    expect(feed.getByText(matched.textContent)).toBeTruthy();
+
+    await user.click(
+      feed.getByRole('button', { name: 'Filter & sort posts (active)' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
+    await feed.findByText(existing.textContent);
+    expect(feed.queryByText(matched.textContent)).toBeNull();
+  });
+
+  it('uses feed follow status and keeps recommended posts visible when a follow succeeds or fails', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    const matched = discoveryPost({
+      ...existing,
+      authorType: 'ORGANIZATION',
+      organizationId,
+      organization: { id: organizationId, name: organization.name },
+      recommendationReasons: [
+        {
+          type: 'MATCHED_INTEREST',
+          interestId: 'a739afdb-8ed8-4814-a925-278e88c90855',
+          interestName: 'Food Access',
+        },
+      ],
+    });
+    const second = {
+      ...matched,
+      id: 'second-matching-post',
+      textContent: 'Another food share update.',
+    };
+    const followed = discoveryPost({
+      ...existing,
+      id: 'followed-person-post',
+      textContent: 'News from a person you follow.',
+      following: true,
+      recommendationReasons: [{ type: 'FOLLOWED_AUTHOR' }],
+    });
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === globalOpportunityPath) return json(emptyOpportunities);
+      if (url === homeFeedPath)
+        return json({ ...emptyFeed, items: [matched, second, followed] });
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    vi.mocked(updateFollow).mockRejectedValueOnce(
+      new ApiError(403, 'FORBIDDEN'),
+    );
+
+    const user = userEvent.setup();
+    render(<App />);
+    const first = within(
+      (await screen.findByText(matched.textContent)).closest('article')!,
+    );
+    const another = within(
+      screen.getByText(second.textContent).closest('article')!,
+    );
+    expect(
+      first.getByText('Matches your interest in Food Access'),
+    ).toBeTruthy();
+    expect(screen.getByText('You follow this person')).toBeTruthy();
+    expect(loadFollowStatus).not.toHaveBeenCalled();
+
+    await user.click(first.getByRole('button', { name: 'Follow' }));
+    expect((await first.findByRole('alert')).textContent).toContain(
+      'Couldn’t confirm',
+    );
+    expect(another.getByRole('button', { name: 'Follow' })).toBeTruthy();
+    await user.click(first.getByRole('button', { name: 'Follow' }));
+    await first.findByRole('button', { name: 'Following' });
+    expect(another.getByRole('button', { name: 'Following' })).toBeTruthy();
+    expect(first.getByText(matched.textContent)).toBeTruthy();
+    expect(updateFollow).toHaveBeenLastCalledWith(
+      { id: organizationId, kind: 'organization' },
+      true,
+      'access-token',
+      expect.any(AbortSignal),
+    );
+    expect(loadFollowStatus).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) => url === homeFeedPath),
+    ).toHaveLength(1);
+  });
+
   it('publishes inline, shows the post first, and loads comments only when expanded', async () => {
     restore();
     window.history.replaceState(null, '', '/home');
@@ -1951,11 +2135,20 @@ describe('community posts', () => {
       content: 'Thank you for helping!',
       createdAt: existing.createdAt,
     };
+    let published = false;
     vi.mocked(fetch).mockImplementation(async (url, options) => {
       if (url === '/api/users/me') return json(profile);
-      if (url === feedPath) return json({ ...emptyFeed, items: [existing] });
-      if (url === '/api/posts' && options?.method === 'POST')
+      if (url === homeFeedPath)
+        return json({
+          ...emptyFeed,
+          items: (published ? [created, existing] : [existing]).map(
+            discoveryPost,
+          ),
+        });
+      if (url === '/api/posts' && options?.method === 'POST') {
+        published = true;
         return json(created, 201);
+      }
       if (url === `/api/posts/${existing.id}/like`)
         return new Response(null, { status: 204 });
       if (url === threadPath)
@@ -1988,6 +2181,7 @@ describe('community posts', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Post' }));
     await screen.findByText('Post published.');
+    await screen.findByText(created.textContent);
     const feed = within(screen.getByRole('region', { name: 'Your community' }));
     const cards = feed.getAllByRole('article');
     expect(within(cards[0]).getByText(created.textContent)).toBeTruthy();
@@ -2048,12 +2242,20 @@ describe('community posts', () => {
         static revokeObjectURL = vi.fn();
       },
     );
+    const photoPost = { ...created, textContent: null, imageReference };
+    let published = false;
     vi.mocked(fetch).mockImplementation(async (url) => {
       if (url === '/api/users/me') return json(profile);
-      if (url === feedPath) return json(emptyFeed);
+      if (url === homeFeedPath)
+        return json({
+          ...emptyFeed,
+          items: published ? [discoveryPost(photoPost)] : [],
+        });
       if (url === globalOpportunityPath) return json(emptyOpportunities);
-      if (url === '/api/posts')
-        return json({ ...created, textContent: null, imageReference }, 201);
+      if (url === '/api/posts') {
+        published = true;
+        return json(photoPost, 201);
+      }
       throw new Error(`Unexpected URL ${url}`);
     });
     render(<App />);
@@ -2079,7 +2281,9 @@ describe('community posts', () => {
     const image = await screen.findByRole('img', {
       name: 'Image attached to this post',
     });
-    const request = vi.mocked(fetch).mock.lastCall?.[1];
+    const request = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => url === '/api/posts')?.[1];
     expect(request?.method).toBe('POST');
     expect(new Headers(request?.headers).has('Content-Type')).toBe(false);
     expect((request?.body as FormData).get('image')).toBe(file);
@@ -2411,7 +2615,7 @@ describe('profile activity', () => {
     let resolveSecond!: (response: Response) => void;
     vi.mocked(fetch).mockImplementation(async (url) => {
       if (url === '/api/users/me') return json(profile);
-      if (url === feedPath)
+      if (url === feedPath || url === homeFeedPath)
         return json({
           ...emptyFeed,
           hasNext: true,
@@ -2757,7 +2961,8 @@ describe('member profiles', () => {
         return new Response(new Blob(['photo'], { type: 'image/png' }), {
           headers: { 'Content-Type': 'image/png' },
         });
-      if (url === feedPath) return json({ ...emptyFeed, items: [post] });
+      if (url === feedPath || url === homeFeedPath)
+        return json({ ...emptyFeed, items: [discoveryPost(post)] });
       if (url === `/api/posts/${post.id}/comments?page=0&size=100`)
         return json({
           items: [
@@ -2828,7 +3033,7 @@ describe('member profiles', () => {
       if (url === '/api/users/me' || url === `/api/users/${id}`)
         return json(profile);
       if (url === memberApi) return json({ ...member, avatarUrl: null });
-      if (url === feedPath) return json(emptyFeed);
+      if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
       if (url === `/api${organizationPath}`) return json(organization);
       if (url === opportunityPath) return json(emptyOpportunities);
       throw new Error(`Unexpected URL ${url}`);
@@ -2996,7 +3201,7 @@ describe('shared post pages and author actions', () => {
       .mockResolvedValueOnce(
         json({
           ...emptyFeed,
-          items: [{ ...original, authorId: 'other-user' }],
+          items: [discoveryPost({ ...original, authorId: 'other-user' })],
         }),
       );
     render(<App />);
@@ -3019,7 +3224,8 @@ describe('shared post pages and author actions', () => {
     const updated = '  Meet at the south gate.  ';
     vi.mocked(fetch).mockImplementation(async (url, options) => {
       if (url === '/api/users/me') return json(profile);
-      if (url === feedPath) return json({ ...emptyFeed, items: [original] });
+      if (url === feedPath || url === homeFeedPath)
+        return json({ ...emptyFeed, items: [discoveryPost(original)] });
       if (url === globalOpportunityPath) return json(emptyOpportunities);
       if (url === postApi && options?.method === 'PATCH')
         return json({ ...original, textContent: updated });
@@ -3095,7 +3301,8 @@ describe('shared post pages and author actions', () => {
     ];
     vi.mocked(fetch).mockImplementation(async (url) => {
       if (url === '/api/users/me') return json(profile);
-      if (url === feedPath) return json({ ...emptyFeed, items: [original] });
+      if (url === feedPath || url === homeFeedPath)
+        return json({ ...emptyFeed, items: [discoveryPost(original)] });
       if (url === globalOpportunityPath) return json(emptyOpportunities);
       if ((url === postApi || url === `${postApi}/image`) && updates.length)
         return json(updates.shift());
@@ -3382,7 +3589,7 @@ describe('organization event attendee lists', () => {
     window.history.replaceState(null, '', path);
     vi.mocked(fetch).mockImplementation(async (url) => {
       if (url === '/api/users/me') return json(account);
-      if (url === feedPath) return json(emptyFeed);
+      if (url === feedPath || url === homeFeedPath) return json(emptyFeed);
       if (url === `/api${organizationPath}`) return json(organization);
       if (url === globalOpportunityPath)
         return json({

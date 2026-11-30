@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Bookmark, Heart, MessageCircle, UserRound } from 'lucide-react';
 import { ApiError, type Profile } from '../api/auth';
+import type { FollowTarget } from '../api/follows';
 import { memberInitials, memberName, type AuthorSummary } from '../api/members';
 import { MemberAvatar } from './MemberAvatar';
 import { MemberNameLink } from './MemberNameLink';
@@ -23,6 +24,7 @@ import {
 import { PostImage } from './PostImage';
 import { ActionMenu } from './ActionMenu';
 import { FormDialog } from './FormDialog';
+import { FollowButton } from './FollowButton';
 import { PostOptions } from './PostOptions';
 import { OwnAvatarContext } from '../auth/ownAvatar';
 import { isOrganizationPage } from '../navigation';
@@ -112,17 +114,45 @@ export function CommunityPost({
   post,
   account,
   commentsInitiallyOpen = false,
+  feedFollow,
   onUpdate,
   onRemove,
 }: {
   post: Post;
   account: CommunityAccount;
   commentsInitiallyOpen?: boolean;
+  feedFollow?: {
+    changes: ReadonlyMap<string, boolean>;
+    onChange: (target: FollowTarget, following: boolean) => void;
+  };
   onUpdate: (changes: Partial<Post>) => void;
   onRemove: (deleted: boolean) => void;
 }) {
   const { profile, accessToken, onUnauthorized } = account;
   const organizationPage = `organizations/${post.organization?.id ?? ''}`;
+  const organization =
+    post.authorType === 'ORGANIZATION' ? post.organization : undefined;
+  const target: FollowTarget = organization
+    ? { id: organization.id, kind: 'organization' }
+    : { id: post.authorId, kind: 'member' };
+  const localFollow = feedFollow?.changes.get(`${target.kind}/${target.id}`);
+  const following = localFollow ?? post.following;
+  const matchedInterest = post.recommendationReasons?.find(
+    (reason) => reason.type === 'MATCHED_INTEREST',
+  );
+  const reason = matchedInterest
+    ? `Matches your interest in ${matchedInterest.interestName}`
+    : following
+      ? organization
+        ? 'You follow this organization'
+        : 'You follow this person'
+      : undefined;
+  const canQuickFollow =
+    feedFollow &&
+    typeof following === 'boolean' &&
+    (target.kind === 'organization' || target.id !== profile.id) &&
+    (localFollow !== undefined || (reason && !following));
+
   const [now] = useState(Date.now);
   const [commentsOpen, setCommentsOpen] = useState<
     'automatic' | 'manual' | false
@@ -194,26 +224,42 @@ export function CommunityPost({
             />
           )}
           <div>
-            <h3 id={titleId}>
-              {post.authorType === 'ORGANIZATION' ? (
-                isOrganizationPage(organizationPage) ? (
-                  <PageLink
-                    className="profile-name-link"
-                    page={organizationPage}
-                  >
-                    {post.organization?.name}
-                  </PageLink>
+            <div className="post-author-name">
+              <h3 id={titleId}>
+                {post.authorType === 'ORGANIZATION' ? (
+                  isOrganizationPage(organizationPage) ? (
+                    <PageLink
+                      className="profile-name-link"
+                      page={organizationPage}
+                    >
+                      {post.organization?.name}
+                    </PageLink>
+                  ) : (
+                    post.organization?.name
+                  )
                 ) : (
-                  post.organization?.name
-                )
-              ) : (
-                <CommunityAuthorName
-                  profile={profile}
-                  authorId={post.authorId}
-                  author={post.author}
+                  <CommunityAuthorName
+                    profile={profile}
+                    authorId={post.authorId}
+                    author={post.author}
+                  />
+                )}
+              </h3>
+              {canQuickFollow && (
+                <FollowButton
+                  {...target}
+                  name={
+                    organization?.name ??
+                    (post.author ? memberName(post.author) : 'this person')
+                  }
+                  accessToken={accessToken}
+                  onUnauthorized={onUnauthorized}
+                  compact
+                  currentFollowing={following}
+                  onFollowChange={(value) => feedFollow.onChange(target, value)}
                 />
               )}
-            </h3>
+            </div>
             <p>
               {post.authorType === 'ORGANIZATION'
                 ? 'Organization'
@@ -230,6 +276,7 @@ export function CommunityPost({
           onRemove={onRemove}
         />
       </div>
+      {feedFollow && reason && <p className="post-recommendation">{reason}</p>}
       {post.textContent && <p className="post-text">{post.textContent}</p>}
       {post.imageReference && (
         <PostImage key={post.imageReference} reference={post.imageReference} />
