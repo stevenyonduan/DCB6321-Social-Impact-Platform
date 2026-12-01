@@ -2,18 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Clock, MapPin, SlidersHorizontal } from 'lucide-react';
 import { ApiError } from '../api/auth';
 import type { useDiscoveryInterests } from './useDiscoveryInterests';
-import { canEditOrganization } from '../api/organizations';
 import {
   emptyOpportunityFilters,
   listGlobalOpportunities,
-  opportunityWebUrl,
   type GlobalOpportunity,
   type OpportunityFilters,
   type OpportunitySort,
 } from '../api/opportunities';
 import type { CommunityAccount } from './CommunityPost';
-import { EventDetailsDialog } from './EventDetailsDialog';
-import { InternalRegistration } from './InternalRegistration';
+import { UpcomingOpportunityDetails } from './UpcomingOpportunityDetails';
 import { OpportunityImage } from './OpportunityImage';
 import { OpportunityFilterDialog } from './OpportunityFilterDialog';
 import { isOrganizationPage } from '../navigation';
@@ -84,8 +81,6 @@ export function HomeOpportunities({
     );
     return () => controller.abort();
   }, [accessToken, onUnauthorized, query]);
-
-  const registration = selected && opportunityWebUrl(selected.registrationUrl);
 
   function closeFilters() {
     setFilterOpen(false);
@@ -231,49 +226,14 @@ export function HomeOpportunities({
         />
       )}
       {selected && (
-        <EventDetailsDialog
+        <UpcomingOpportunityDetails
           event={selected}
-          image={{
-            eventId: selected.id,
-            imageUrl: selected.imageUrl,
-            accessToken,
-          }}
-          description={selected.description}
-          attendees={
-            selected.registrationType === 'INTERNAL' &&
-            canEditOrganization(account.profile, selected.organizationId)
-              ? { eventId: selected.id, accessToken, onUnauthorized }
-              : undefined
-          }
+          account={account}
           onClose={() => {
             setSelected(undefined);
             requestAnimationFrame(() => trigger.current?.focus());
           }}
-        >
-          {selected.registrationType === 'INTERNAL' ? (
-            <InternalRegistration
-              eventId={selected.id}
-              eventStart={selected.eventStart}
-              accessToken={accessToken}
-              onUnauthorized={onUnauthorized}
-            />
-          ) : (
-            <div className="registered-event-actions">
-              {registration ? (
-                <a
-                  className="organization-website"
-                  href={registration.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Register on {registration.hostname}
-                </a>
-              ) : (
-                <p className="profile-empty">Registration link unavailable.</p>
-              )}
-            </div>
-          )}
-        </EventDetailsDialog>
+        />
       )}
     </section>
   );

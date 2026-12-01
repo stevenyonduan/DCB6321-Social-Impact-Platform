@@ -18,7 +18,9 @@ export type OrganizationInput = Pick<
   'name' | 'description' | 'website'
 >;
 
-function organizationProfile(value: unknown): value is OrganizationProfile {
+export function isOrganizationProfile(
+  value: unknown,
+): value is OrganizationProfile {
   return (
     object(value) &&
     typeof value.id === 'string' &&
@@ -57,7 +59,7 @@ export async function createOrganization(
       organizationRole: 'OWNER';
     } =>
       object(value) &&
-      organizationProfile(value.organization) &&
+      isOrganizationProfile(value.organization) &&
       typeof value.ownerId === 'string' &&
       value.organizationRole === 'OWNER',
     signal,
@@ -169,7 +171,7 @@ export function organizationRequest(
       body: patch && JSON.stringify(patch),
     },
     (value): value is OrganizationProfile =>
-      organizationProfile(value) && value.id === id,
+      isOrganizationProfile(value) && value.id === id,
     signal,
   );
 }

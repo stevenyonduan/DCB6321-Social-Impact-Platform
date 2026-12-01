@@ -24,6 +24,17 @@ export function isAuthorSummary(
   );
 }
 
+export function isMemberProfile(
+  value: unknown,
+  id: string,
+): value is MemberProfile {
+  return (
+    object(value) &&
+    (value.bio === null || typeof value.bio === 'string') &&
+    isAuthorSummary(value, id)
+  );
+}
+
 export function memberName({ firstName, lastName }: ProfileName) {
   return [firstName.trim(), lastName.trim()].filter(Boolean).join(' ');
 }
@@ -48,10 +59,7 @@ export function loadMemberProfile(
         Accept: 'application/json',
       },
     },
-    (value): value is MemberProfile =>
-      object(value) &&
-      (value.bio === null || typeof value.bio === 'string') &&
-      isAuthorSummary(value, id),
+    (value): value is MemberProfile => isMemberProfile(value, id),
     signal,
   );
 }

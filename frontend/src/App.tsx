@@ -17,6 +17,10 @@ import {
   NavigationContext,
 } from './navigation';
 
+const SearchPage = lazy(() =>
+  import('./pages/Search').then(({ SearchPage }) => ({ default: SearchPage })),
+);
+
 const MyEvents = lazy(() =>
   import('./pages/MyEvents').then(({ MyEvents }) => ({ default: MyEvents })),
 );
@@ -52,6 +56,7 @@ const pageTitles: Record<
   signup: 'Join the community',
   'verify-email': 'Verify your email',
   home: 'Your community',
+  search: 'Search',
   events: 'My Events',
   profile: 'Profile',
   'profile/saved-posts': 'Saved posts',
@@ -60,15 +65,30 @@ const pageTitles: Record<
 function pageAfterSignIn() {
   const requested = new URLSearchParams(window.location.search).get('next');
   const route = requested?.startsWith('/') ? requested.slice(1) : '';
-  return isPostPage(route) || isMemberPage(route) ? route : undefined;
+  return isPostPage(route) || isMemberPage(route) || route === 'search'
+    ? route
+    : undefined;
 }
 
 function accountPath(mode: 'login' | 'signup' | 'verify-email', page: string) {
   return `/${mode}?${new URLSearchParams({ next: `/${page}` })}`;
 }
 
+type SearchVisit = { query: string; id: string; ownerId: string };
+
+function currentSearchVisit(): SearchVisit | undefined {
+  const visit = window.history.state?.directorySearch;
+  if (
+    typeof visit?.query === 'string' &&
+    typeof visit.id === 'string' &&
+    typeof visit.ownerId === 'string'
+  )
+    return { query: visit.query, id: visit.id, ownerId: visit.ownerId };
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>(() => getPage());
+  const [searchVisit, setSearchVisit] = useState(currentSearchVisit);
   const { state, signIn, logout, expireSession, retry, replaceProfile } =
     useAccount();
   const avatar = useOwnAvatar(
@@ -76,18 +96,26 @@ export default function App() {
     expireSession,
   );
   const main = useRef<HTMLElement>(null);
+  const ownSearch =
+    state.status === 'ready' && searchVisit?.ownerId === state.profile.id
+      ? searchVisit
+      : undefined;
   const accountPage = isAccountPage(page);
   const redirectToLogin = accountPage && state.status === 'anonymous';
   const visiblePage = redirectToLogin ? 'login' : page;
   const returnPage =
-    isPostPage(page) || isMemberPage(page)
+    isPostPage(page) || isMemberPage(page) || page === 'search'
       ? page
       : page === 'login' || page === 'signup' || page === 'verify-email'
         ? pageAfterSignIn()
         : undefined;
 
   useEffect(() => {
-    const onPopState = () => setPage(getPage());
+    const onPopState = () => {
+      const next = getPage();
+      setPage(next);
+      if (next === 'search') setSearchVisit(currentSearchVisit());
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -124,6 +152,23 @@ export default function App() {
     setPage(next);
   }
 
+  function startSearch(query: string) {
+    if (state.status !== 'ready') return;
+    const visit = {
+      query,
+      id: window.crypto.randomUUID(),
+      ownerId: state.profile.id,
+    };
+    if (page === 'search') {
+      window.history.replaceState({ directorySearch: visit }, '', '/search');
+      main.current?.focus();
+    } else {
+      window.history.pushState({ directorySearch: visit }, '', '/search');
+      setPage('search');
+    }
+    setSearchVisit(visit);
+  }
+
   const content = (
     <NavigationContext value={navigate}>
       <a className="skip-link" href="#main-content">
@@ -131,9 +176,17 @@ export default function App() {
       </a>
       <Header
         page={visiblePage}
-        signedIn={state.status === 'ready'}
+        account={
+          state.status === 'ready'
+            ? { ...state, onUnauthorized: expireSession }
+            : undefined
+        }
+        onSearch={startSearch}
         onLogout={() => {
-          void logout().then(() => navigate('landing'));
+          void logout().then(() => {
+            setSearchVisit(undefined);
+            navigate('landing');
+          });
         }}
       />
       <main id="main-content" ref={main} tabIndex={-1}>
@@ -201,6 +254,26 @@ export default function App() {
                   account={{ ...state, onUnauthorized: expireSession }}
                 />
               )}
+            </Suspense>
+          )}
+        {state.status === 'ready' &&
+          (visiblePage === 'search' || ownSearch) && (
+            <Suspense
+              fallback={
+                visiblePage === 'search' ? (
+                  <p className="content-width" role="status">
+                    Loading search…
+                  </p>
+                ) : null
+              }
+            >
+              <SearchPage
+                key={`${state.profile.id}/${ownSearch?.id ?? ''}`}
+                active={visiblePage === 'search'}
+                query={ownSearch?.query ?? ''}
+                onSearch={startSearch}
+                account={{ ...state, onUnauthorized: expireSession }}
+              />
             </Suspense>
           )}
         {visiblePage === 'events' && state.status === 'ready' && (

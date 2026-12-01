@@ -98,7 +98,9 @@ function isOpportunity(
   );
 }
 
-function isGlobalOpportunity(value: unknown): value is GlobalOpportunity {
+export function isGlobalOpportunity(
+  value: unknown,
+): value is GlobalOpportunity {
   return (
     object(value) &&
     typeof value.organizationName === 'string' &&
