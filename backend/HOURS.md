@@ -390,3 +390,19 @@ Supabase Auth smoke tests and deployment were deliberately not verified or perfo
 The original PDF remains unchanged. A fresh PDFKit text extraction was blocked by the host's Swift
 compiler/SDK mismatch; the DDD schema transcription in the repository and the explicitly approved
 plan supplied the design comparison. No contents of the absent Iteration Plan were assumed.
+
+## Verified hours on profiles
+
+Signed-in, provisioned members can read the verified summary for any member or organization profile.
+These reads use the existing V012 table and indexes. Each total includes every approved claim in
+scope, including approved claims beyond the private history page size. Existing profiles with no
+approved claims return zero. Unknown profile IDs return 404.
+
+- `GET /api/users/{userId}/volunteer-hours` returns `{totalHours, organizations}`. Each organization
+  entry contains `organizationId`, `organizationName`, and `hours`. Entries sort by hours descending,
+  then by name and ID. An empty breakdown is an empty array.
+- `GET /api/organizations/{organizationId}/volunteer-hours` returns `{totalHours}` across all
+  volunteers for that organization.
+
+Both responses use `Cache-Control: no-store`. The summary routes expose only aggregates and
+organization names and IDs. Individual claim and review permissions retain their existing behavior.

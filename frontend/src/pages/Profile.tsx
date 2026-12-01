@@ -22,6 +22,8 @@ import {
 import { useProfileInterests } from '../components/useProfileInterests';
 import { ProfileOrganization } from './ProfileOrganization';
 
+import { VerifiedHoursCard } from '../components/VerifiedHoursCard';
+
 const MyActivity = lazy(() =>
   import('../components/MyActivity').then(({ MyActivity }) => ({
     default: MyActivity,
@@ -278,30 +280,39 @@ export function ProfilePage({
           <MyActivity account={{ profile, accessToken, onUnauthorized }} />
         </Suspense>
       </div>
-      <section
-        className="profile-card profile-account-details"
-        aria-labelledby="profile-account"
-      >
-        <h2 id="profile-account">Account details</h2>
-        <dl>
-          <dt>Email</dt>
-          <dd>{profile.email}</dd>
-          <dt>Member since</dt>
-          <dd>
-            <time dateTime={profile.createdAt}>
-              {memberSince.format(new Date(profile.createdAt))}
-            </time>
-          </dd>
-          <ProfileOrganization
-            key={profile.organizationId}
-            profile={profile}
-            accessToken={accessToken}
-            onUnauthorized={onUnauthorized}
-            onRefresh={onRefresh}
-            onCreated={onOrganizationCreated}
-          />
-        </dl>
-      </section>
+      <div className="profile-sidebar">
+        <section
+          className="profile-card profile-account-details"
+          aria-labelledby="profile-account"
+        >
+          <h2 id="profile-account">Account details</h2>
+          <dl>
+            <dt>Email</dt>
+            <dd>{profile.email}</dd>
+            <dt>Member since</dt>
+            <dd>
+              <time dateTime={profile.createdAt}>
+                {memberSince.format(new Date(profile.createdAt))}
+              </time>
+            </dd>
+            <ProfileOrganization
+              key={profile.organizationId}
+              profile={profile}
+              accessToken={accessToken}
+              onUnauthorized={onUnauthorized}
+              onRefresh={onRefresh}
+              onCreated={onOrganizationCreated}
+            />
+          </dl>
+        </section>
+        <VerifiedHoursCard
+          id={profile.id}
+          kind="member"
+          own
+          accessToken={accessToken}
+          onUnauthorized={onUnauthorized}
+        />
+      </div>
     </PersonalProfileLayout>
   );
 }

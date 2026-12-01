@@ -73,6 +73,28 @@ public class HourClaimController {
                                 HourClaimJson.decision(body)));
     }
 
+    @GetMapping("/api/users/{userId}/volunteer-hours")
+    public ResponseEntity<VerifiedHoursSummary> volunteerHours(
+            @RequestHeader HttpHeaders headers, @PathVariable String userId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        service.volunteerHours(
+                                headers.get(HttpHeaders.AUTHORIZATION),
+                                HourClaimJson.uuid(userId)));
+    }
+
+    @GetMapping("/api/organizations/{organizationId}/volunteer-hours")
+    public ResponseEntity<VerifiedHoursSummary.OrganizationTotal> organizationHours(
+            @RequestHeader HttpHeaders headers, @PathVariable String organizationId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        service.organizationHours(
+                                headers.get(HttpHeaders.AUTHORIZATION),
+                                HourClaimJson.uuid(organizationId)));
+    }
+
     private record Query(HourClaimStatus status, int page, int size) {}
 
     private Query query(MultiValueMap<String, String> params) {

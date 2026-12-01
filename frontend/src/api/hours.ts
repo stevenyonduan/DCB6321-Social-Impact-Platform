@@ -172,3 +172,69 @@ export function submitHourClaim(
     signal,
   );
 }
+
+export type VerifiedHoursTotal = { totalHours: number };
+
+export type VolunteerHoursSummary = VerifiedHoursTotal & {
+  organizations: {
+    organizationId: string;
+    organizationName: string;
+    hours: number;
+  }[];
+};
+
+function isHourTotal(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isVerifiedHoursTotal(value: unknown): value is VerifiedHoursTotal {
+  return object(value) && isHourTotal(value.totalHours);
+}
+
+function isVolunteerHoursSummary(
+  value: unknown,
+): value is VolunteerHoursSummary {
+  return (
+    object(value) &&
+    isHourTotal(value.totalHours) &&
+    Array.isArray(value.organizations) &&
+    value.organizations.every(
+      (item: unknown) =>
+        object(item) &&
+        typeof item.organizationId === 'string' &&
+        typeof item.organizationName === 'string' &&
+        isHourTotal(item.hours) &&
+        item.hours > 0,
+    )
+  );
+}
+
+export function loadVolunteerHours(
+  id: string,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request(
+    `/users/${encodeURIComponent(id)}/volunteer-hours`,
+    {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    },
+    isVolunteerHoursSummary,
+    signal,
+  );
+}
+
+export function loadOrganizationHours(
+  id: string,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request(
+    `/organizations/${encodeURIComponent(id)}/volunteer-hours`,
+    {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    },
+    isVerifiedHoursTotal,
+    signal,
+  );
+}

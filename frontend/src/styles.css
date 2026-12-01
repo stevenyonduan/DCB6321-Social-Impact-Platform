@@ -1111,7 +1111,8 @@ input::placeholder {
   margin-top: 10px;
   color: var(--green);
 }
-.profile-community {
+.profile-community,
+.profile-sidebar {
   display: grid;
   align-content: start;
   gap: 14px;
@@ -2485,4 +2486,40 @@ input::placeholder {
   border-radius: 50%;
   background: #bd3a38;
   content: '';
+}
+
+.verified-hours-card .verified-hours-total {
+  color: var(--muted);
+}
+.verified-hours-total strong {
+  color: var(--green);
+  font-size: 1.65rem;
+  line-height: 1.25;
+}
+.verified-hours-card details,
+.verified-hours-card > .text-link,
+.verified-hours-card > .button {
+  margin-top: 10px;
+}
+.verified-hours-card > .text-link {
+  display: flex;
+  width: fit-content;
+}
+.verified-hours-card summary {
+  color: var(--green);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.verified-hours-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-block: 8px;
+}
+.verified-hours-breakdown dd {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
