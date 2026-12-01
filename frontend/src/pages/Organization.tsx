@@ -12,6 +12,7 @@ import {
   organizationRequest,
   type OrganizationProfile,
 } from '../api/organizations';
+import { ReviewHours } from '../components/ReviewHours';
 import { FollowButton } from '../components/FollowButton';
 import {
   InterestPicker,
@@ -281,9 +282,17 @@ export function OrganizationPage({
                 <Pencil aria-hidden="true" /> Edit profile
               </button>
             )}
+            {canEdit && (
+              <ReviewHours
+                key={`hours/${account.id}`}
+                organizationId={profile.id}
+                accessToken={accessToken}
+                onUnauthorized={onUnauthorized}
+              />
+            )}
             {canEditAdmins && (
               <EditOrganizationAdmins
-                key={account.id}
+                key={`admins/${account.id}`}
                 accessToken={accessToken}
                 onUnauthorized={onUnauthorized}
               />

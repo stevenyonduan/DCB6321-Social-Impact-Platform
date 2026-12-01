@@ -2440,3 +2440,49 @@ input::placeholder {
 .hour-organization-results li button:focus-visible {
   background: #e7efdf;
 }
+
+.hours-review-dialog {
+  width: min(580px, calc(100% - 32px));
+  max-height: min(85dvh, 760px);
+  overflow-y: auto;
+}
+.hours-review-dialog .hours-history h3 {
+  font-size: 1rem;
+}
+.hours-review-dialog .hour-history-item > .hours-page-actions {
+  margin-top: 12px;
+}
+.hours-review-dialog .hour-history-item > .hours-page-actions + p {
+  margin-top: 6px;
+}
+.hours-review-confirm {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.hours-review-confirm .hours-page-actions,
+.hours-review-load-error .button {
+  margin-top: 8px;
+}
+.hours-review-dialog .hours-review-decline {
+  color: #992a2a;
+}
+.hours-review-dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.review-hours-trigger {
+  position: relative;
+}
+.review-hours-trigger[data-pending]::after {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #bd3a38;
+  content: '';
+}

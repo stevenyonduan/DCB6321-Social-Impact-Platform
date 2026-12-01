@@ -22,9 +22,19 @@ export type HourClaim = {
   decidedAt: string | null;
 };
 
-type HourClaimPage = { items: HourClaim[]; hasNext: boolean };
+export type HourDecision = 'APPROVED' | 'DENIED';
 
-const path = '/users/me/hours';
+export type ReviewHourClaim = HourClaim & {
+  organizationId: string;
+  volunteerFirstName: string;
+  volunteerLastName: string;
+  canReview: boolean;
+};
+
+type HourClaimPage<T> = { items: T[]; hasNext: boolean };
+
+const personalPath = '/users/me/hours';
+const reviewPath = '/organizations/me/hours';
 const pageSize = 20;
 export const lastHoursPage = 10000;
 
@@ -53,19 +63,90 @@ function isHourClaim(value: unknown): value is HourClaim {
   );
 }
 
-export function listMyHours(page: number, token: string, signal: AbortSignal) {
+function hourClaimPage<T>(
+  path: string,
+  page: number,
+  token: string,
+  signal: AbortSignal,
+  isItem: (value: unknown) => value is T,
+  size = pageSize,
+) {
   return request(
-    `${path}?page=${page}&size=${pageSize}`,
+    `${path}?page=${page}&size=${size}`,
     {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     },
-    (value): value is HourClaimPage =>
+    (value): value is HourClaimPage<T> =>
       object(value) &&
       value.page === page &&
-      value.size === pageSize &&
+      value.size === size &&
       Array.isArray(value.items) &&
-      value.items.every(isHourClaim) &&
+      value.items.every(isItem) &&
       typeof value.hasNext === 'boolean',
+    signal,
+  );
+}
+
+export function listMyHours(page: number, token: string, signal: AbortSignal) {
+  return hourClaimPage(personalPath, page, token, signal, isHourClaim);
+}
+
+function isReviewClaim(
+  value: unknown,
+  organizationId: string,
+): value is ReviewHourClaim {
+  return (
+    object(value) &&
+    value.organizationId === organizationId &&
+    typeof value.volunteerFirstName === 'string' &&
+    typeof value.volunteerLastName === 'string' &&
+    typeof value.canReview === 'boolean' &&
+    isHourClaim(value)
+  );
+}
+
+export function listPendingHourClaims(
+  organizationId: string,
+  page: number,
+  token: string,
+  signal: AbortSignal,
+  size = pageSize,
+) {
+  return hourClaimPage(
+    reviewPath,
+    page,
+    token,
+    signal,
+    (value): value is ReviewHourClaim =>
+      isReviewClaim(value, organizationId) && value.status === 'PENDING',
+    size,
+  );
+}
+
+export function decideHourClaim(
+  organizationId: string,
+  id: string,
+  status: HourDecision,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request(
+    `${reviewPath}/${encodeURIComponent(id)}/decision`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ status }),
+    },
+    (value): value is ReviewHourClaim =>
+      isReviewClaim(value, organizationId) &&
+      value.id === id &&
+      value.status === status &&
+      !value.canReview &&
+      value.decidedAt !== null,
     signal,
   );
 }
@@ -76,7 +157,7 @@ export function submitHourClaim(
   signal: AbortSignal,
 ) {
   return request(
-    path,
+    personalPath,
     {
       method: 'POST',
       headers: {
