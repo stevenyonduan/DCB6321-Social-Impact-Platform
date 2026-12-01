@@ -8,9 +8,15 @@ import type { Credentials, Signup } from '../api/auth';
 export function Account({
   mode,
   onEnter,
+  onCompleteSignup,
 }: {
   mode: 'login' | 'signup';
   onEnter: (input: Credentials | Signup, signal: AbortSignal) => Promise<void>;
+  onCompleteSignup: (
+    email: string,
+    code: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
 }) {
   const signup = mode === 'signup';
   const [verificationEmail, setVerificationEmail] = useState<string | null>(
@@ -79,6 +85,7 @@ export function Account({
       <EmailVerificationForm
         initialEmail={verificationEmail}
         sent
+        onCompleteSignup={onCompleteSignup}
         onCorrectSignupDetails={() => {
           setVerificationEmail(null);
           setShowPassword(false);

@@ -29,11 +29,12 @@ will not simulate success. Automated tests use mocks and need no environment fil
    or whether the email is registered. Check the inbox/spam folder in the authorized test environment.
 3. Enter the code in the single labeled input. Resend has a 60-second UX cooldown and provider limits.
    /verify-email can also be opened on another device or after reload; enter email and code there.
-4. Verification success says to log in; it does not authenticate or create a profile. Use the password
-   login form. Eligible confirmed users provision once; existing accounts keep their data/permissions.
-5. Only login adopts the session and loads /api/users/me before protected UI. Existing persistence,
-   refresh, expiration, cancellation and current-session logout remain. Passwords/codes are never
-   persisted or included in URLs. Generic login errors offer verification access to everyone.
+4. A valid code entered during signup signs the user in and opens Home. The standalone verification
+   page and the fallback after confirmation offer **Continue to Login**. A frontend deployed before
+   the matching backend also uses that fallback.
+5. Signup completion and password login use the same session flow and load /api/users/me before
+   protected UI. Eligible users provision once and existing accounts keep their data and permissions.
+   Passwords and codes stay out of browser storage and URLs.
 6. A setup failure after confirmation can be retried by logging in; historical Auth-only accounts
    or invalid metadata need support. Never repeat signup or delete Auth as compensation.
 

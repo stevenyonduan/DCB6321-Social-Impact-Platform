@@ -12,10 +12,10 @@ matches in approved bios/descriptions and organizer interest labels. Only upcomi
 are eligible. Private personal interests, emails and account permissions are excluded.
 See [search contracts, errors, examples and frontend handoff](../backend/SEARCH.md).
 
-> **Current SCRUM-31 contract:** [Email verification and deferred provisioning](../backend/EMAIL_VERIFICATION.md)
+> **Current auth contract:** [Email verification and account provisioning](../backend/EMAIL_VERIFICATION.md)
 > supersedes earlier automatic-confirmation signup, immediate signup sessions and read-only login
-> descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile/session; verification
-> and resend use dedicated endpoints. Confirmed eligible users provision on password login.
+> descriptions below. Signup returns 202 VERIFICATION_REQUIRED with no profile or session. Eligible
+> users can complete signup and start a session with their code or provision later via password login.
 > Protected requests require authoritative confirmation plus an application profile.
 > Existing permissions remain intact. Earlier implementation and verification records are historical.
 

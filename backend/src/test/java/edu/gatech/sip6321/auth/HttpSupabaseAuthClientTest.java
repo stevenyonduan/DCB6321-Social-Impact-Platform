@@ -835,6 +835,17 @@ class HttpSupabaseAuthClientTest {
     }
 
     @Test
+    void signupCompletionReceivesTheValidatedSessionWithoutRevokingIt() {
+        var verified =
+                client(Duration.ofSeconds(2))
+                        .verifySignupSession(new EmailVerificationRequest(EMAIL, "123456"));
+        assertThat(verified.email()).isEqualTo(EMAIL);
+        assertThat(verified.id().toString()).isEqualTo(ID.toString());
+        assertThat(verified.session().accessToken()).isNotBlank();
+        assertThat(requests).containsExactly("POST /auth/v1/verify", "GET /auth/v1/user");
+    }
+
+    @Test
     void confirmedOtpStillSucceedsIfLocalRevocationFails() {
         server.removeContext("/auth/v1/logout");
         server.createContext("/auth/v1/logout", exchange -> respond(exchange, 503, "{}"));

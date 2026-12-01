@@ -96,20 +96,23 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
                                     .build(),
                             false,
                             true);
-            var verified = verifySession(session);
-            var identity = verified.identity();
-            JsonNode user = verified.user();
-            return new VerifiedLogin(
-                    identity.id(),
-                    identity.email(),
-                    identity.session(),
-                    optionalInstant(user, "created_at"),
-                    emailPassword(user),
-                    metadataName(user, "first_name"),
-                    metadataName(user, "last_name"));
+            return loginIdentity(verifySession(session));
         } catch (SignupFailure failure) {
             throw LoginFailure.fromAuth(failure);
         }
+    }
+
+    private VerifiedLogin loginIdentity(ValidatedSession verified) {
+        var identity = verified.identity();
+        JsonNode user = verified.user();
+        return new VerifiedLogin(
+                identity.id(),
+                identity.email(),
+                identity.session(),
+                optionalInstant(user, "created_at"),
+                emailPassword(user),
+                metadataName(user, "first_name"),
+                metadataName(user, "last_name"));
     }
 
     @Override
@@ -175,6 +178,11 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
 
     @Override
     public void verifyEmail(EmailVerificationRequest request) {
+        revokeVerificationSession(verifySignupSession(request).session());
+    }
+
+    @Override
+    public VerifiedLogin verifySignupSession(EmailVerificationRequest request) {
         JsonNode response =
                 exchange(
                         builder("/auth/v1/verify")
@@ -194,15 +202,15 @@ public final class HttpSupabaseAuthClient implements SupabaseAuthClient {
         var verified = verifySession(response);
         if (!verified.identity().email().equalsIgnoreCase(request.email()))
             throw SignupFailure.upstream();
-        // The verification-only session is never persisted or returned. Revoke just this session.
-        revokeVerificationSession(verified.identity().session().accessToken());
+        return loginIdentity(verified);
     }
 
-    private void revokeVerificationSession(String access) {
+    @Override
+    public void revokeVerificationSession(Session session) {
         var pending =
                 http.sendAsync(
                         builder("/auth/v1/logout?scope=local")
-                                .header("Authorization", "Bearer " + access)
+                                .header("Authorization", "Bearer " + session.accessToken())
                                 .POST(HttpRequest.BodyPublishers.noBody())
                                 .build(),
                         info -> new LimitedBodySubscriber());

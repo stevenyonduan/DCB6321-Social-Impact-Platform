@@ -26,6 +26,7 @@ public class SignupRequestFilter extends OncePerRequestFilter {
         return !path.equals(request.getContextPath() + "/api/auth/signup")
                 && !path.equals(request.getContextPath() + "/api/auth/login")
                 && !path.equals(request.getContextPath() + "/api/auth/verify-email")
+                && !path.equals(request.getContextPath() + "/api/auth/complete-signup")
                 && !path.equals(request.getContextPath() + "/api/auth/resend-verification");
     }
 
