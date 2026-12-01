@@ -546,15 +546,21 @@ describe('organization profile', () => {
     async (organizationRole) => {
       restore();
       window.history.replaceState(null, '', '/profile');
-      vi.mocked(fetch)
-        .mockResolvedValueOnce(
-          json({ ...profile, organizationId, organizationRole }),
-        )
-        .mockResolvedValueOnce(json(organization))
-        .mockResolvedValueOnce(json(emptyFeed))
-        .mockResolvedValueOnce(json(organization))
-        .mockResolvedValueOnce(json(emptyOpportunities))
-        .mockResolvedValueOnce(json({ ...organization, website: null }));
+      vi.mocked(fetch).mockImplementation(async (url, options) => {
+        if (url === '/api/users/me')
+          return json({ ...profile, organizationId, organizationRole });
+        if (url === feedPath) return json(emptyFeed);
+        if (url === opportunityPath) return json(emptyOpportunities);
+        if (url === '/api/organizations/me/hours?page=0&size=1')
+          return json({ ...emptyOpportunities, size: 1 });
+        if (url === `/api${organizationPath}`)
+          return json(
+            options?.method === 'PATCH'
+              ? { ...organization, website: null }
+              : organization,
+          );
+        throw new Error('Unexpected request');
+      });
       render(<App />);
       await screen.findByText('You haven’t posted yet.');
       await userEvent.click(
@@ -684,14 +690,21 @@ describe('organization profile', () => {
   it('keeps the draft after a failed save and hides editing when permission is denied', async () => {
     restore();
     window.history.replaceState(null, '', organizationPath);
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(
-        json({ ...profile, organizationId, organizationRole: 'OWNER' }),
-      )
-      .mockResolvedValueOnce(json(organization))
-      .mockResolvedValueOnce(json(emptyOpportunities))
-      .mockResolvedValueOnce(json({ code: 'ORGANIZATION_UNAVAILABLE' }, 503))
-      .mockResolvedValueOnce(json({ code: 'FORBIDDEN' }, 403));
+    let saves = 0;
+    vi.mocked(fetch).mockImplementation(async (url, options) => {
+      if (url === '/api/users/me')
+        return json({ ...profile, organizationId, organizationRole: 'OWNER' });
+      if (url === opportunityPath) return json(emptyOpportunities);
+      if (url === '/api/organizations/me/hours?page=0&size=1')
+        return json({ ...emptyOpportunities, size: 1 });
+      if (url === `/api${organizationPath}`) {
+        if (options?.method !== 'PATCH') return json(organization);
+        return ++saves === 1
+          ? json({ code: 'ORGANIZATION_UNAVAILABLE' }, 503)
+          : json({ code: 'FORBIDDEN' }, 403);
+      }
+      throw new Error('Unexpected request');
+    });
     render(<App />);
     await userEvent.click(
       await screen.findByRole('button', { name: 'Edit profile' }),
@@ -2918,6 +2931,258 @@ describe('community posts', () => {
     render(<App />);
     await screen.findByText(created.textContent);
     expect(screen.queryByText(existing.textContent)).toBeNull();
+  });
+});
+
+describe('organization hour review', () => {
+  const queue = '/api/organizations/me/hours';
+  const pagePath = (page: number) => `${queue}?page=${page}&size=20`;
+  const reviewer = { ...profile, organizationId, organizationRole: 'OWNER' };
+  const claim = {
+    id: '7129f472-fff5-4d32-ab39-7edc91c91d8b',
+    organizationId,
+    organizationName: organization.name,
+    volunteerFirstName: 'Jordan',
+    volunteerLastName: 'Davis',
+    eventTitle: 'Garden workday',
+    workDate: '2026-11-12',
+    hours: 2.5,
+    description: 'Prepared garden beds.',
+    status: 'PENDING',
+    submittedAt: '2026-11-15T18:00:00Z',
+    decidedAt: null,
+    canReview: true,
+  };
+  const own = {
+    ...claim,
+    id: '56cc761d-c182-48a8-b5dc-cc99c6e3fe16',
+    volunteerFirstName: 'Sam',
+    volunteerLastName: 'Example',
+    description: 'Planted seedlings.',
+    canReview: false,
+  };
+  const list = (items: object[], page = 0, hasNext = false) =>
+    json({ items, page, size: 20, hasNext });
+  const base = (
+    url: string,
+    account: typeof profile | typeof reviewer = reviewer,
+  ) => {
+    if (url === '/api/users/me') return json(account);
+    if (url === `/api${organizationPath}`) return json(organization);
+    if (url === opportunityPath) return json(emptyOpportunities);
+    throw new Error('Unexpected request');
+  };
+
+  beforeEach(() => {
+    restore();
+    window.history.replaceState(null, '', organizationPath);
+  });
+
+  it.each([profile, { ...reviewer, organizationId: id }])(
+    'keeps review controls off profiles the viewer cannot manage',
+    async (account) => {
+      vi.mocked(fetch).mockImplementation(async (url) =>
+        base(String(url), account),
+      );
+      render(<App />);
+      await screen.findByRole('heading', { name: organization.name, level: 1 });
+      expect(screen.queryByRole('button', { name: 'Review hours' })).toBeNull();
+      expect(fetch).not.toHaveBeenCalledWith(pagePath(0), expect.anything());
+    },
+  );
+
+  it.each([
+    ['OWNER', 'Approve', 'APPROVED', 'Hours approved.'],
+    ['ADMIN', 'Decline', 'DENIED', 'Hours declined.'],
+  ])(
+    'lets an %s confirm %s and refreshes the pending queue',
+    async (role, action, status, notice) => {
+      let decided = false;
+      const path = `${queue}/${claim.id}/decision`;
+      vi.mocked(fetch).mockImplementation(async (url) => {
+        if (url === pagePath(0)) return list(decided ? [own] : [claim, own]);
+        if (url === path) {
+          decided = true;
+          return json({
+            ...claim,
+            status,
+            decidedAt: '2026-11-16T14:00:00Z',
+            canReview: false,
+          });
+        }
+        return base(String(url), { ...reviewer, organizationRole: role });
+      });
+
+      const user = userEvent.setup();
+      render(<App />);
+      const trigger = await screen.findByRole('button', {
+        name: 'Review hours',
+      });
+      expect(fetch).not.toHaveBeenCalledWith(pagePath(0), expect.anything());
+      await user.click(trigger);
+      const dialog = within(
+        screen.getByRole('dialog', { name: 'Review hours' }),
+      );
+      const choose = await dialog.findByRole('button', {
+        name: `${action} hours for Jordan Davis`,
+      });
+      expect(dialog.getByText('Prepared garden beds.')).toBeTruthy();
+      expect(
+        dialog.getByRole<HTMLButtonElement>('button', {
+          name: 'Approve hours for Sam Example',
+        }).disabled,
+      ).toBe(true);
+      expect(
+        dialog.getByRole<HTMLButtonElement>('button', {
+          name: 'Decline hours for Sam Example',
+        }).disabled,
+      ).toBe(true);
+      await user.click(choose);
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(fetch).not.toHaveBeenCalledWith(path, expect.anything());
+      await user.click(choose);
+      await user.click(
+        dialog.getByRole('button', { name: `Confirm ${action.toLowerCase()}` }),
+      );
+      await dialog.findByText(notice);
+      expect(fetch).toHaveBeenCalledWith(
+        path,
+        expect.objectContaining({
+          method: 'PATCH',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer access-token',
+          }),
+          body: JSON.stringify({ status }),
+        }),
+      );
+      await waitFor(() =>
+        expect(
+          dialog.queryByRole('heading', { name: 'Jordan Davis' }),
+        ).toBeNull(),
+      );
+      expect(
+        vi.mocked(fetch).mock.calls.filter(([url]) => url === pagePath(0)),
+      ).toHaveLength(2);
+      await user.click(dialog.getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+    },
+  );
+
+  it('shows a pending indicator on return to the tab and clears it after the last claim is reviewed', async () => {
+    const indicatorPath = `${queue}?page=0&size=1`;
+    let pending = false;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === indicatorPath)
+        return json({
+          items: pending ? [claim] : [],
+          page: 0,
+          size: 1,
+          hasNext: false,
+        });
+      if (url === pagePath(0)) return list(pending ? [claim] : []);
+      if (url === `${queue}/${claim.id}/decision`) {
+        pending = false;
+        return json({
+          ...claim,
+          status: 'APPROVED',
+          canReview: false,
+          decidedAt: '2026-11-16T14:00:00Z',
+        });
+      }
+      return base(String(url));
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    const trigger = await screen.findByRole('button', { name: 'Review hours' });
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(indicatorPath, expect.anything()),
+    );
+    expect(trigger.hasAttribute('data-pending')).toBe(false);
+    pending = true;
+    fireEvent(window, new Event('focus'));
+    await waitFor(() =>
+      expect(trigger.getAttribute('aria-description')).toBe(
+        'Pending hour claims',
+      ),
+    );
+    expect(trigger.hasAttribute('data-pending')).toBe(true);
+
+    await user.click(trigger);
+    const dialog = within(screen.getByRole('dialog', { name: 'Review hours' }));
+    await user.click(
+      await dialog.findByRole('button', {
+        name: 'Approve hours for Jordan Davis',
+      }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Confirm approve' }));
+    await dialog.findByText('No pending claims.');
+    expect(trigger.hasAttribute('data-pending')).toBe(false);
+  });
+
+  it('preserves the queue on an uncertain failure and refreshes a claim already reviewed', async () => {
+    const path = `${queue}/${claim.id}/decision`;
+    let reads = 0;
+    let writes = 0;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === pagePath(0)) {
+        reads++;
+        if (reads === 2) return json({ code: 'HOURS_UNAVAILABLE' }, 503);
+        return list(writes === 2 ? [] : [claim]);
+      }
+      if (url === path) {
+        writes++;
+        return writes === 1
+          ? json({ code: 'HOURS_UNAVAILABLE' }, 503)
+          : json({ code: 'HOUR_CLAIM_ALREADY_DECIDED' }, 409);
+      }
+      return base(String(url));
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole('button', { name: 'Review hours' }),
+    );
+    const dialog = within(screen.getByRole('dialog', { name: 'Review hours' }));
+    const approve = await dialog.findByRole<HTMLButtonElement>('button', {
+      name: 'Approve hours for Jordan Davis',
+    });
+    await user.click(approve);
+    await user.click(dialog.getByRole('button', { name: 'Confirm approve' }));
+    await dialog.findByText('Couldn’t load pending claims.');
+    expect(dialog.getByText(/Couldn’t confirm the decision/)).toBeTruthy();
+    expect(dialog.getByRole('heading', { name: 'Jordan Davis' })).toBeTruthy();
+    expect(approve.disabled).toBe(true);
+    expect(writes).toBe(1);
+    await user.click(dialog.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(approve.disabled).toBe(false));
+    await user.click(approve);
+    await user.click(dialog.getByRole('button', { name: 'Confirm approve' }));
+    await dialog.findByText('This claim was already reviewed.');
+    await dialog.findByText('No pending claims.');
+    expect(writes).toBe(2);
+  });
+
+  it('clears private queue data when review permission is revoked', async () => {
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === pagePath(0)) return list([claim]);
+      if (url === `${queue}/${claim.id}/decision`)
+        return json({ code: 'FORBIDDEN' }, 403);
+      return base(String(url));
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole('button', { name: 'Review hours' }),
+    );
+    const dialog = within(screen.getByRole('dialog', { name: 'Review hours' }));
+    await user.click(
+      await dialog.findByRole('button', {
+        name: 'Decline hours for Jordan Davis',
+      }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Confirm decline' }));
+    await dialog.findByText(/You no longer have permission/);
+    expect(dialog.queryByRole('heading', { name: 'Jordan Davis' })).toBeNull();
   });
 });
 

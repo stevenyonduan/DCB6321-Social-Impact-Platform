@@ -6,6 +6,7 @@ import {
   type HourClaim,
   type HourClaimStatus,
 } from '../api/hours';
+import { HourClaimDetails } from '../components/HourClaimDetails';
 import { HourClaimDialog } from '../components/HourClaimDialog';
 import { PageLink } from '../components/PageLink';
 
@@ -14,18 +15,6 @@ const statusLabel: Record<HourClaimStatus, string> = {
   APPROVED: 'Approved',
   DENIED: 'Denied',
 };
-
-const workDateFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium',
-  timeZone: 'UTC',
-});
-const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-});
-const hoursFormat = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 2,
-});
 
 export function MyHours({
   accessToken,
@@ -176,32 +165,7 @@ function HourHistoryItem({ claim }: { claim: HourClaim }) {
           {statusLabel[claim.status]}
         </span>
       </div>
-      <p className="my-event-meta">
-        <time dateTime={claim.workDate}>
-          {workDateFormat.format(new Date(claim.workDate))}
-        </time>
-        {' · '}
-        <span>
-          {hoursFormat.format(claim.hours)}{' '}
-          {claim.hours === 1 ? 'hour' : 'hours'}
-        </span>
-      </p>
-      <p className="hour-evidence">{claim.description}</p>
-      <p className="hour-history-dates">
-        Submitted{' '}
-        <time dateTime={claim.submittedAt}>
-          {dateTimeFormat.format(new Date(claim.submittedAt))}
-        </time>
-        {claim.decidedAt && (
-          <>
-            {' '}
-            · Decided{' '}
-            <time dateTime={claim.decidedAt}>
-              {dateTimeFormat.format(new Date(claim.decidedAt))}
-            </time>
-          </>
-        )}
-      </p>
+      <HourClaimDetails claim={claim} />
     </li>
   );
 }
