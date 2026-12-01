@@ -96,8 +96,15 @@ function currentSearchVisit(): SearchVisit | undefined {
 export default function App() {
   const [page, setPage] = useState<Page>(() => getPage());
   const [searchVisit, setSearchVisit] = useState(currentSearchVisit);
-  const { state, signIn, logout, expireSession, retry, replaceProfile } =
-    useAccount();
+  const {
+    state,
+    signIn,
+    finishSignup,
+    logout,
+    expireSession,
+    retry,
+    replaceProfile,
+  } = useAccount();
   const avatar = useOwnAvatar(
     state.status === 'ready' ? state : undefined,
     expireSession,
@@ -212,6 +219,11 @@ export default function App() {
             <Account
               key={visiblePage}
               mode={visiblePage}
+              onCompleteSignup={async (email, code, signal) => {
+                const signedIn = await finishSignup(email, code, signal);
+                if (signedIn && !signal.aborted) navigate('home');
+                return signedIn;
+              }}
               onEnter={async (input, signal) => {
                 await signIn(visiblePage, input, signal);
                 if (!signal.aborted && visiblePage === 'login')

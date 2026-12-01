@@ -53,6 +53,18 @@ public class AuthenticationController {
     }
 
     @PostMapping(
+            path = "/api/auth/complete-signup",
+            consumes = "application/json",
+            produces = "application/json")
+    public ResponseEntity<?> completeSignup(@Valid @RequestBody EmailVerificationRequest request) {
+        Object result =
+                login.completeSignup(request)
+                        .<Object>map(session -> session)
+                        .orElseGet(() -> new VerificationService.Result("EMAIL_VERIFIED"));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+    }
+
+    @PostMapping(
             path = "/api/auth/resend-verification",
             consumes = "application/json",
             produces = "application/json")

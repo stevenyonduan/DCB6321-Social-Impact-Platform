@@ -7,6 +7,10 @@ public interface SupabaseAuthClient {
 
     void verifyEmail(EmailVerificationRequest request);
 
+    VerifiedLogin verifySignupSession(EmailVerificationRequest request);
+
+    void revokeVerificationSession(Session session);
+
     void resendVerification(ResendVerificationRequest request);
 
     VerifiedLogin login(LoginRequest request);

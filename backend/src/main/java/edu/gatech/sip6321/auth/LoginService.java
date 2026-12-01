@@ -7,6 +7,7 @@ import edu.gatech.sip6321.account.User;
 import edu.gatech.sip6321.account.UserService;
 import edu.gatech.sip6321.diagnostics.DatabaseDiagnostics;
 import java.time.Instant;
+import java.util.Optional;
 import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
@@ -30,7 +31,27 @@ public class LoginService {
     }
 
     public SignupResponse login(LoginRequest request) {
-        var identity = auth.login(request);
+        return startSession(auth.login(request));
+    }
+
+    /** A signup code may start a session only for identities eligible for signup provisioning. */
+    public Optional<SignupResponse> completeSignup(EmailVerificationRequest request) {
+        var identity = auth.verifySignupSession(request);
+        boolean released = false;
+        try {
+            if (!eligible(identity)) return Optional.empty();
+            var response = startSession(identity);
+            released = true;
+            return Optional.of(response);
+        } catch (LoginFailure failure) {
+            // The OTP was already accepted. The caller can recover with password login.
+            return Optional.empty();
+        } finally {
+            if (!released) auth.revokeVerificationSession(identity.session());
+        }
+    }
+
+    private SignupResponse startSession(SupabaseAuthClient.VerifiedLogin identity) {
         User user;
         try {
             user =

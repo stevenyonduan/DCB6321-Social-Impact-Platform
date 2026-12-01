@@ -3,6 +3,8 @@ import type { Session } from '@supabase/supabase-js';
 import {
   ApiError,
   authenticate,
+  completeSignup,
+  type AuthResult,
   getProfile,
   type Credentials,
   type Profile,
@@ -154,10 +156,28 @@ export function useAccount() {
       await authenticate('signup', input, signal);
       return;
     }
-    // Only password login adopts an application session.
-    const client = authClient();
     const result = await authenticate('login', input, signal);
-    if (signal.aborted || !mounted.current) return;
+    await adoptSession(result, signal);
+  }
+
+  async function finishSignup(
+    email: string,
+    code: string,
+    signal: AbortSignal,
+  ) {
+    const result = await completeSignup(email, code, signal);
+    if ('status' in result || signal.aborted) return false;
+    try {
+      return await adoptSession(result, signal);
+    } catch {
+      // The backend already accepted the code. Password login is the recovery path.
+      return false;
+    }
+  }
+
+  async function adoptSession(result: AuthResult, signal: AbortSignal) {
+    if (signal.aborted || !mounted.current) return false;
+    const client = authClient();
     let failed: boolean;
     try {
       const { error } = await client.auth.setSession({
@@ -170,7 +190,7 @@ export function useAccount() {
     }
     if (signal.aborted || !mounted.current) {
       await logout();
-      return;
+      return false;
     }
     if (failed) {
       forgetStoredSession();
@@ -178,6 +198,7 @@ export function useAccount() {
         'Your session could not be started. Please try logging in.',
       );
     }
+    return true;
   }
 
   async function logout() {
@@ -208,6 +229,7 @@ export function useAccount() {
   return {
     state,
     signIn,
+    finishSignup,
     logout,
     expireSession,
     replaceProfile: (

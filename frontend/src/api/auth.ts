@@ -282,6 +282,34 @@ export function verifyEmail(email: string, code: string, signal?: AbortSignal) {
   );
 }
 
+export async function completeSignup(
+  email: string,
+  code: string,
+  signal: AbortSignal,
+) {
+  try {
+    return await request(
+      '/auth/complete-signup',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ email, code }),
+      },
+      (value: unknown): value is AuthResult | EmailVerificationResult =>
+        authResult(value) || statusResult(value, 'EMAIL_VERIFIED'),
+      signal,
+    );
+  } catch (failure) {
+    // The older server has no completion route and cannot have consumed the code.
+    if (failure instanceof ApiError && failure.status === 404)
+      return verifyEmail(email, code, signal);
+    throw failure;
+  }
+}
+
 export function resendVerification(email: string, signal?: AbortSignal) {
   return request(
     '/auth/resend-verification',

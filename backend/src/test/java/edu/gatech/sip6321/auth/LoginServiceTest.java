@@ -134,6 +134,51 @@ class LoginServiceTest {
     }
 
     @Test
+    void signupCodeProvisionsAndReleasesSessionWithoutPasswordLogin() {
+        var verification = new EmailVerificationRequest(EMAIL, "123456");
+        when(auth.verifySignupSession(verification)).thenReturn(provisioningIdentity());
+        when(users.getById(ID)).thenThrow(new AccountNotFoundException());
+        when(users.createStandardAccount(ID, EMAIL, "Jane", "Doe")).thenReturn(account());
+        var enabled =
+                new LoginService(auth, users, java.time.Instant.parse("2026-11-28T00:00:00Z"));
+
+        var result = enabled.completeSignup(verification).orElseThrow();
+
+        assertThat(result.user().id()).isEqualTo(ID);
+        assertThat(result.session()).isEqualTo(provisioningIdentity().session());
+        var order = inOrder(auth, users);
+        order.verify(auth).verifySignupSession(verification);
+        order.verify(users).getById(ID);
+        order.verify(users).createStandardAccount(ID, EMAIL, "Jane", "Doe");
+        verifyNoMoreInteractions(auth, users);
+    }
+
+    @Test
+    void acceptedSignupCodeWithUnavailableProfileRevokesOnlyItsSession() {
+        var verification = new EmailVerificationRequest(EMAIL, "123456");
+        var identity = provisioningIdentity();
+        when(auth.verifySignupSession(verification)).thenReturn(identity);
+        when(users.getById(ID)).thenThrow(new DataAccessResourceFailureException("private"));
+        var enabled =
+                new LoginService(auth, users, java.time.Instant.parse("2026-11-28T00:00:00Z"));
+
+        assertThat(enabled.completeSignup(verification)).isEmpty();
+        verify(auth).revokeVerificationSession(identity.session());
+        verify(users, never()).createStandardAccount(any(), any(), any(), any());
+    }
+
+    @Test
+    void signupCodeOutsideRolloutOnlyConfirmsEmail() {
+        var verification = new EmailVerificationRequest(EMAIL, "123456");
+        var identity = provisioningIdentity();
+        when(auth.verifySignupSession(verification)).thenReturn(identity);
+
+        assertThat(service.completeSignup(verification)).isEmpty();
+        verify(auth).revokeVerificationSession(identity.session());
+        verifyNoInteractions(users);
+    }
+
+    @Test
     void historicalUnsupportedOrInvalidMetadataCannotProvision() {
         var valid = provisioningIdentity();
         when(users.getById(ID)).thenThrow(new AccountNotFoundException());

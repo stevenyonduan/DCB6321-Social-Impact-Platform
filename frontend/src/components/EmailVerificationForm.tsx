@@ -8,10 +8,16 @@ export function EmailVerificationForm({
   initialEmail = '',
   sent = false,
   onCorrectSignupDetails,
+  onCompleteSignup,
 }: {
   initialEmail?: string;
   sent?: boolean;
   onCorrectSignupDetails?: () => void;
+  onCompleteSignup?: (
+    email: string,
+    code: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [verified, setVerified] = useState(false);
@@ -51,11 +57,13 @@ export function EmailVerificationForm({
     setMessage('');
     try {
       if (action === 'verify') {
-        await verifyEmail(
-          email,
-          codeInput instanceof HTMLInputElement ? codeInput.value : '',
-          controller.signal,
-        );
+        const code =
+          codeInput instanceof HTMLInputElement ? codeInput.value : '';
+        if (onCompleteSignup) {
+          if (await onCompleteSignup(email, code, controller.signal)) return;
+        } else {
+          await verifyEmail(email, code, controller.signal);
+        }
         if (!controller.signal.aborted) {
           form.current?.reset();
           setVerified(true);
@@ -99,10 +107,14 @@ export function EmailVerificationForm({
         {verified ? (
           <>
             <p role="status">
-              Your email has been verified. Log in to finish setting up your
-              account.
+              {onCompleteSignup
+                ? 'Your email has been verified. Sign in with the password you chose to continue.'
+                : 'Your email has been verified. Log in to finish setting up your account.'}
             </p>
-            <PageLink page="login" className="button primary">
+            <PageLink
+              page="login"
+              className="button primary verification-continue"
+            >
               Continue to Login
             </PageLink>
           </>

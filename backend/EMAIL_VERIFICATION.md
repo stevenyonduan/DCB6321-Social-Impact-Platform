@@ -11,19 +11,22 @@ Auth admin credentials, application token store or cleanup job is introduced.
    `{"status":"VERIFICATION_REQUIRED"}`. Obfuscated duplicates and recognized duplicate errors
    produce the same response. No application profile, identity or session is returned or persisted.
    Unexpected immediate-session responses fail closed with AUTH_RESPONSE_INVALID (502).
-2. POST /api/auth/verify-email accepts only `{"email":"student@example.test","code":"123456"}`.
+2. POST /api/auth/complete-signup and POST /api/auth/verify-email accept only
+   `{"email":"student@example.test","code":"123456"}`.
    The backend calls Auth POST /verify with fixed **signup** type, email and token. It validates the
    complete session and checks its UUID/email against authenticated GET /user and a nonanonymous,
-   confirmed email identity. Success returns **200** `{"status":"EMAIL_VERIFIED"}`.
-   The issued session is never returned or stored; POST /logout?scope=local revokes only that
-   verification session on a best-effort basis. Revocation failure does not turn a consumed OTP
-   into a failed confirmation. Existing sessions are not globally revoked. Access tokens may
-   remain valid until expiry, but these tokens never reach the browser through this endpoint.
+   confirmed email identity. The inline signup flow uses `/api/auth/complete-signup`. It returns
+   the login user/session response after confirming eligibility and finding or provisioning a
+   matching profile. If confirmation succeeds but session setup cannot complete, it returns
+   **200** `{"status":"EMAIL_VERIFIED"}` so users can continue with password login. The standalone
+   `/api/auth/verify-email` route always returns this confirmation-only response. For either
+   confirmation-only response, the backend discards the issued session and attempts a local logout
+   to revoke it without affecting other sessions.
 3. POST /api/auth/resend-verification accepts only `{"email":"student@example.test"}` and calls
    Auth POST /resend with fixed **signup** type. Success is **202**
    `{"status":"VERIFICATION_REQUEST_ACCEPTED"}`. Known nonexistent/confirmed account errors are
    obscured. This never creates an account, initiates passwordless login or resets original age.
-4. The user logs in with the existing password. POST /api/auth/login retains the existing 200
+4. Subsequent sign-ins use the existing password. POST /api/auth/login retains the existing 200
    user/session response, strict complete-session validation and authenticated GET /user lookup.
    Only after a matching existing profile or committed eligible provisioning can it release a session.
    React adopts it through the existing singleton client, then validates /api/users/me before access.
@@ -46,7 +49,8 @@ in Z. There is no inferred timestamp. An absent/blank value disables missing-pro
 while existing profiles can still log in; a malformed nonblank value prevents Auth configuration
 startup. Never choose a cutoff from a sample or silently use application startup time.
 
-A missing profile is provisioned only after successful password authentication, validated session,
+A missing profile is provisioned only after successful password authentication or an accepted
+signup OTP submitted through `/api/auth/complete-signup`, validated session,
 authoritative email confirmation, nonanonymous identity, original Auth created_at at/after the
 cutoff and not in the future, exclusively email provider identities and provider-managed
 app_metadata provider/providers. first_name/last_name are untrusted: they must be nonblank, valid
@@ -140,8 +144,9 @@ configuration or local TLS; never weaken deployed checks. Alternatively use a se
 disposable development project with synthetic users, never production accounts.
 
 Exercise: pending signup → no public.users row/session → denied login/protected actions → wrong OTP
-rejected → correct OTP → confirmed Auth and still no application session/profile → password login
-→ exactly one STANDARD profile → permitted operations → logout/login without duplicate. Also test
+rejected → correct OTP → confirmed Auth and exactly one STANDARD profile → signed-in Home →
+logout/password login without duplicate. Separately test standalone verification and confirmation-only
+fallback followed by password login. Also test
 resend, duplicate registration, expired/used OTPs, provisioning outage/retry, legacy OWNER/ADMIN,
 session refresh and restoration. Record actual configuration and results before deployment.
 

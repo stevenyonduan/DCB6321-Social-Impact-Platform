@@ -2039,7 +2039,10 @@ describe('backend account integration', () => {
     expect(auth.setSession).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/login');
   });
-  it('signs up pending, verifies email, logs in and restores the profile on reload', async () => {
+  it('falls back to verification and password login when completing signup on an older backend', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(json({ status: 'VERIFICATION_REQUIRED' }, 202))
+      .mockResolvedValueOnce(json({}, 404));
     const view = render(<App />);
     await userEvent.click(screen.getAllByRole('link', { name: 'Join SOW' })[0]);
     const user = await fill('signup');
@@ -2059,8 +2062,12 @@ describe('backend account integration', () => {
     await user.type(screen.getByLabelText('Verification code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Verify Email' }));
     await screen.findByText(
-      'Your email has been verified. Log in to finish setting up your account.',
+      'Your email has been verified. Sign in with the password you chose to continue.',
     );
+    expect(calls.slice(1, 3).map(([url]) => url)).toEqual([
+      '/api/auth/complete-signup',
+      '/api/auth/verify-email',
+    ]);
     expect(auth.setSession).not.toHaveBeenCalled();
     await user.click(screen.getByRole('link', { name: 'Continue to Login' }));
     await fill();
@@ -2071,6 +2078,39 @@ describe('backend account integration', () => {
     view.unmount();
     render(<App />);
     await screen.findByRole('heading', { level: 1, name: /Hi, Sam/ });
+  });
+
+  it('rejects a bad signup code and signs in to Home after a valid code without sending the password again', async () => {
+    window.history.replaceState(null, '', '/signup');
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(json({ status: 'VERIFICATION_REQUIRED' }, 202))
+      .mockResolvedValueOnce(json({ code: 'VERIFICATION_INVALID' }, 400));
+    render(<App />);
+    const user = await fill('signup');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    const code = await screen.findByLabelText('Verification code');
+    expect(auth.setSession).not.toHaveBeenCalled();
+    await user.type(code, '000000');
+    await user.click(screen.getByRole('button', { name: 'Verify Email' }));
+    await screen.findByRole('alert');
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await user.clear(code);
+    await user.type(code, '012345');
+    await user.click(screen.getByRole('button', { name: 'Verify Email' }));
+    await screen.findByRole('heading', { level: 1, name: /Hi, Sam/ });
+
+    const calls = vi.mocked(fetch).mock.calls;
+    const [url, request] = calls[2];
+    expect(url).toBe('/api/auth/complete-signup');
+    expect(JSON.parse(String(request?.body))).toEqual({
+      email: 'sam@example.com',
+      code: '012345',
+    });
+    expect(calls.map(([path]) => path)).toContain('/api/users/me');
+    expect(calls.map(([path]) => path)).not.toContain('/api/auth/login');
+    expect(auth.setSession).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe('/home');
   });
 
   it('blocks invalid forms, logs in, and clears access on logout', async () => {
