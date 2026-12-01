@@ -47,3 +47,18 @@ Prototype inspection is needed to document actual frame names, entry points, nav
 Loading, error, empty-state, retry and session-expiry interactions are not defined by the DDD and have not been verified in Figma. The previous operational proposals are not treated as approved behavior here.
 
 Refer to [UI specification](ui-spec.md), [DDD interface requirements](../api.md), [security](../security.md) and D02/D04–D11 in [development decisions](../development-decisions.md). The security document's separately labeled proposals still require review; linking them here does not approve them.
+
+## Approved SCRUM-72 hours flow
+
+The approved [backend hours contract](../../backend/HOURS.md) supersedes the historical hour-flow
+open questions above. A provisioned volunteer (including organization managers) selects any existing
+organization, enters a nonfuture UTC work date, exact 0.01–24.00 hours and required text evidence,
+and optionally supplies an eligible completed event. No membership or RSVP is required. POST creates
+PENDING; private paginated history shows PENDING/APPROVED/DENIED even after organization association changes.
+
+Current OWNER/ADMIN accounts view their organization's pending queue by default, including their own
+claims with canReview=false. A different manager may approve/deny. Success records the verified reviewer
+and server decision time, removes the claim from the default queue and updates volunteer history.
+Failure leaves the pending claim intact; repeated decisions return 409. Only approved claims represent
+verified hours. Decisions are terminal; photo evidence, editing, appeals, frontend forms/queue and
+aggregate profile displays remain outside this ticket. SCRUM-73/74 consume the documented contracts.

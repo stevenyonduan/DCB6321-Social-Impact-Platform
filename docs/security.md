@@ -186,3 +186,20 @@ private UI on sign-out or expiry. Logout targets the current session, clears thi
 when remote revocation fails, and reports remote failure. Already-issued access tokens can
 remain valid until expiry; logout does not promise immediate token invalidation or sign-out on
 other devices. Full backend resource authorization remains required for future features.
+
+## SCRUM-72: private hour claims
+
+[Hours](../backend/HOURS.md) uses the existing verified account path. Volunteers can submit only for
+selves and list only their own claims. Queue/decision scope derives from the current persisted
+OWNER/ADMIN organization, not global roles, follows, memberships or editable Auth metadata. The
+manager's account is rechecked under FOR SHARE before organization reads/decisions; role removal
+conflicts with that lock. Claim decisions then acquire scoped FOR UPDATE locks and use conditional
+pending/non-self-review updates. Self-review is always forbidden, decisions terminal, and concurrent
+reviewers cannot overwrite the winner's identity/time. Backwards audit time fails safely.
+
+V012 enables RLS and revokes PUBLIC/anon/authenticated privileges without browser policies or SECURITY
+DEFINER functions. Backend JDBC access must be reviewed separately; no privilege broadening is added.
+Requests reject duplicate/unknown/protected fields and invalid query parameters. SQL is parameterized,
+responses are allowlisted/private/no-store, 401 carries a Bearer challenge, and failures use sanitized
+fixed messages. Description text is not trusted HTML, and request/claim toString output is redacted.
+No public history, live migration, credentials, Storage changes or frontend code are introduced.

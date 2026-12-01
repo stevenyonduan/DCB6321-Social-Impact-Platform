@@ -243,21 +243,36 @@ capacity, waitlist, approval, attendance or hours columns. Already-applied V001�
 
 ## logged_hours
 
-Manual hours submitted for organization verification. Source: DDD p. 17.
+Manual hours submitted for organization verification. Source: DDD p. 17, superseded for this
+feature by the developer-approved [SCRUM-72 hours extension](../backend/HOURS.md) and additive
+[V012](../backend/db/migrations/V012__create_logged_hours.sql). Prior migrations remain unchanged.
 
 | Column | PostgreSQL type | Nullable | Keys, defaults and constraints |
 | --- | --- | --- | --- |
-| id | UUID | No (PK) | PK |
+| id | UUID | No (PK) | PK; default gen_random_uuid() |
 | volunteer_id | UUID | No | FK users(id) |
 | organization_id | UUID | No | FK organizations(id); determines approver organization |
-| hours | NUMERIC(5,2) | No | — |
-| description | TEXT | Yes | — |
+| event_id | UUID | Yes | FK events(id); optional completed event for the organization |
+| work_date | DATE | No | Required nonfuture UTC work date, validated by service |
+| hours | NUMERIC(5,2) | No | 0.01–24.00; API rejects more than two fractional digits before SQL |
+| description | TEXT | No | Trimmed nonblank text evidence; at most 2,000 Unicode code points |
 | status | VARCHAR(20) | No | Default PENDING; permitted PENDING, APPROVED, DENIED |
 | verified_by | UUID | Yes | FK users(id) |
-| submitted_at | TIMESTAMPTZ | No | Default NOW() |
-| updated_at | TIMESTAMPTZ | No | Approval/denial timestamp; no default specified |
+| submitted_at | TIMESTAMPTZ | No | Server-controlled submission instant |
+| updated_at | TIMESTAMPTZ | Yes | Approval/denial timestamp; API decidedAt; NULL pending |
 
-NUMERIC(5,2) supports up to three integer digits and two fractional digits; a positive-only constraint is not specified. Review identity must be authorized for organization. No event/date/evidence field exists. Review transitions and consistency rules are D10.
+These are approved additions to the original design, resolving D10 for SCRUM-72. PENDING requires
+null reviewer/time; APPROVED/DENIED require both, prohibit self-review, and require decision time
+at/after submission. Decisions are terminal in the service's locked conditional-update workflow.
+Review authority is current persisted organization OWNER/ADMIN. All four FKs use NO ACTION; no
+cascade deletion or new retention workflow is introduced. Event/organization and `[start,end)` UTC
+date consistency are enforced while holding an event row lock in the submission transaction.
+No time-dependent database CHECK or composite event constraint is added. Indexes support private
+history, organization/status queue and event/reviewer FK lookups. RLS and browser-role revocations
+keep records backend-only. Required work dates/evidence, optional event linkage, hours bounds,
+nullable pending decision time, authority, self-review prohibition and terminal decisions extend
+the historical DDD; photographic evidence remains deferred. The migration is manual and has not
+been applied to live Supabase by this implementation.
 
 ## messages
 
