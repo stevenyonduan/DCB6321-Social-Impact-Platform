@@ -2921,6 +2921,209 @@ describe('community posts', () => {
   });
 });
 
+describe('volunteer hours', () => {
+  const hoursPath = '/api/users/me/hours';
+  const historyPath = (page: number) => `${hoursPath}?page=${page}&size=20`;
+  const event = {
+    id: 'registration-hours',
+    eventId: 'c597c9f7-4c4f-4c71-83aa-866fa418a5ee',
+    organizationId,
+    title: 'Grant Park Cleanup',
+    eventStart: '2026-11-12T22:00:00Z',
+    eventEnd: '2026-11-13T00:00:00Z',
+    registeredAt: '2026-11-01T18:00:00Z',
+    location: 'Grant Park',
+  };
+  const claim = {
+    id: '7129f472-fff5-4d32-ab39-7edc91c91d8b',
+    organizationId,
+    organizationName: organization.name,
+    eventId: null,
+    eventTitle: null,
+    workDate: '2026-11-12',
+    hours: 2.5,
+    description: 'Sorted donations.',
+    status: 'PENDING',
+    submittedAt: '2026-11-15T18:00:00Z',
+    decidedAt: null,
+  };
+  const history = (items: object[], page = 0, hasNext = false) =>
+    json({ items, page, size: 20, hasNext });
+
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-11-30T13:00:00Z'));
+    restore();
+    window.history.replaceState(null, '', '/events/hours');
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('uses organization search, preserves a rejected draft, and refreshes history after submitting', async () => {
+    const search = '/api/search/organizations?q=Gardens&page=0&size=20';
+    let attempts = 0;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === historyPath(0)) return history(attempts === 2 ? [claim] : []);
+      if (url === search) return history([organization]);
+      if (url === hoursPath) {
+        attempts++;
+        return attempts === 1
+          ? json({ code: 'INVALID_DESCRIPTION' }, 400)
+          : json(claim, 201);
+      }
+      throw new Error('Unexpected request');
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText('No hours logged yet.');
+    const trigger = screen.getByRole('button', { name: 'Log hours' });
+    await user.click(trigger);
+    const dialog = within(screen.getByRole('dialog', { name: 'Log hours' }));
+    await user.type(
+      dialog.getByRole('searchbox', { name: 'Organization' }),
+      'Gardens',
+    );
+    await user.click(
+      await dialog.findByRole('button', { name: organization.name }),
+    );
+    fireEvent.change(dialog.getByLabelText('Work date (UTC)'), {
+      target: { value: claim.workDate },
+    });
+    const hours = dialog.getByLabelText('Hours') as HTMLInputElement;
+    const description = dialog.getByLabelText(
+      'What did you do?',
+    ) as HTMLTextAreaElement;
+    await user.type(hours, '2.555');
+    await user.type(description, 'Sorted donations.');
+    await user.click(dialog.getByRole('button', { name: 'Submit hours' }));
+    expect(dialog.getByRole('alert').textContent).toContain(
+      'up to two decimal places',
+    );
+    expect(attempts).toBe(0);
+
+    await user.clear(hours);
+    await user.type(hours, '2.50');
+    await user.click(dialog.getByRole('button', { name: 'Submit hours' }));
+    await dialog.findByText(/Enter a description of what you did/);
+    expect(hours.value).toBe('2.50');
+    expect(description.value).toBe('Sorted donations.');
+    expect((dialog.getByRole('searchbox') as HTMLInputElement).value).toBe(
+      organization.name,
+    );
+
+    await user.click(dialog.getByRole('button', { name: 'Submit hours' }));
+    await screen.findByText('Hours submitted for review.');
+    expect(await screen.findByText('Pending')).toBeTruthy();
+    expect(screen.getByText('2.5 hours')).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith(
+      hoursPath,
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer access-token',
+        }),
+        body: JSON.stringify({
+          organizationId,
+          workDate: claim.workDate,
+          hours: 2.5,
+          description: 'Sorted donations.',
+        }),
+      }),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it('opens the hours form for a completed event and submits its ID and eligible UTC date', async () => {
+    window.history.replaceState(null, '', '/events');
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === '/api/users/me/registrations?page=0&size=100')
+        return json({ items: [event], page: 0, size: 100, hasNext: false });
+      if (url === `/api${organizationPath}`) return json(organization);
+      if (url === hoursPath)
+        return json(
+          { ...claim, eventId: event.eventId, eventTitle: event.title },
+          201,
+        );
+      if (url === historyPath(0)) return history([]);
+      throw new Error('Unexpected request');
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByText('Past events'));
+    await user.click(
+      await screen.findByRole('button', { name: new RegExp(event.title) }),
+    );
+    const details = within(screen.getByRole('dialog', { name: event.title }));
+    await user.click(details.getByRole('button', { name: 'Log hours' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Log hours' }));
+    await dialog.findByText(organization.name);
+    const date = dialog.getByLabelText('Work date (UTC)') as HTMLInputElement;
+    expect(date.value).toBe('2026-11-12');
+    expect(date.max).toBe('2026-11-12');
+
+    await user.type(dialog.getByLabelText('Hours'), '1');
+    await user.type(
+      dialog.getByLabelText('What did you do?'),
+      'Collected litter.',
+    );
+    await user.click(dialog.getByRole('button', { name: 'Submit hours' }));
+    await screen.findByText('Hours submitted for review.');
+    expect(fetch).toHaveBeenCalledWith(
+      hoursPath,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          organizationId,
+          eventId: event.eventId,
+          workDate: '2026-11-12',
+          hours: 1,
+          description: 'Collected litter.',
+        }),
+      }),
+    );
+    await user.click(screen.getByRole('link', { name: 'My Hours' }));
+    await screen.findByRole('heading', { name: 'My Hours' });
+  });
+
+  it('retries loading and pages through approved and denied history', async () => {
+    let loads = 0;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === '/api/users/me') return json(profile);
+      if (url === historyPath(0)) {
+        loads++;
+        return loads === 1
+          ? json({ code: 'HOURS_UNAVAILABLE' }, 503)
+          : history(
+              [
+                {
+                  ...claim,
+                  status: 'APPROVED',
+                  decidedAt: '2026-11-17T18:00:00Z',
+                },
+              ],
+              0,
+              true,
+            );
+      }
+      if (url === historyPath(1))
+        return history([{ ...claim, status: 'DENIED' }], 1);
+      throw new Error('Unexpected request');
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText('Couldn’t load your hours.');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Approved');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Denied');
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    await screen.findByText('Approved');
+  });
+});
+
 describe('my events', () => {
   const listPath = '/api/users/me/registrations?page=0&size=100';
   const first = {

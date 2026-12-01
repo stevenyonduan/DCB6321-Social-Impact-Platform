@@ -11,6 +11,7 @@ export type Page =
   | 'home'
   | 'search'
   | 'events'
+  | 'events/hours'
   | 'profile'
   | 'profile/saved-posts'
   | OrganizationPage
@@ -37,6 +38,7 @@ export function isAccountPage(page: Page) {
     page === 'home' ||
     page === 'search' ||
     page === 'events' ||
+    page === 'events/hours' ||
     page === 'profile' ||
     page === 'profile/saved-posts' ||
     isOrganizationPage(page) ||
@@ -53,6 +55,7 @@ export function getPage(): Page {
   if (path === '/home') return 'home';
   if (path === '/search') return 'search';
   if (path === '/events') return 'events';
+  if (path === '/events/hours') return 'events/hours';
   if (path === '/profile') return 'profile';
   if (path === '/profile/saved-posts') return 'profile/saved-posts';
   const route = path.slice(1);

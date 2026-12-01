@@ -4,6 +4,8 @@ import { ApiError, type Profile } from '../api/auth';
 import { canEditOrganization } from '../api/organizations';
 import { loadMyRegistrations, type MyRegistration } from '../api/registrations';
 import { EventsCalendar } from '../components/EventsCalendar';
+import { HourClaimDialog } from '../components/HourClaimDialog';
+import { PageLink } from '../components/PageLink';
 import { RegisteredEventDialog } from '../components/RegisteredEventDialog';
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
@@ -83,6 +85,7 @@ export function MyEvents({
     events?: MyRegistration[];
   }>();
   const [selected, setSelected] = useState<MyRegistration>();
+  const [claimEvent, setClaimEvent] = useState<MyRegistration>();
   const [notice, setNotice] = useState('');
   const [now, setNow] = useState(Date.now);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -173,31 +176,36 @@ export function MyEvents({
       <div className="home-welcome">
         <div className="content-width welcome-inner my-events-heading">
           <h1>My Events</h1>
-          <div
-            className="account-switch registration-switch events-view-switch"
-            role="group"
-            aria-label="Events view"
-          >
-            <label>
-              <input
-                ref={listView}
-                type="radio"
-                name="events-view"
-                checked={view === 'list'}
-                onChange={() => setView('list')}
-              />
-              <List aria-hidden="true" /> List
-            </label>
-            <label>
-              <input
-                ref={calendarView}
-                type="radio"
-                name="events-view"
-                checked={view === 'calendar'}
-                onChange={() => setView('calendar')}
-              />
-              <CalendarDays aria-hidden="true" /> Calendar
-            </label>
+          <div className="hours-page-actions">
+            <PageLink className="button dialog-cancel" page="events/hours">
+              My Hours
+            </PageLink>
+            <div
+              className="account-switch registration-switch events-view-switch"
+              role="group"
+              aria-label="Events view"
+            >
+              <label>
+                <input
+                  ref={listView}
+                  type="radio"
+                  name="events-view"
+                  checked={view === 'list'}
+                  onChange={() => setView('list')}
+                />
+                <List aria-hidden="true" /> List
+              </label>
+              <label>
+                <input
+                  ref={calendarView}
+                  type="radio"
+                  name="events-view"
+                  checked={view === 'calendar'}
+                  onChange={() => setView('calendar')}
+                />
+                <CalendarDays aria-hidden="true" /> Calendar
+              </label>
+            </div>
           </div>
         </div>
       </div>
@@ -256,6 +264,26 @@ export function MyEvents({
           onUnauthorized={onUnauthorized}
           onClose={closeEvent}
           onCanceled={() => cancelEvent(selected.eventId)}
+          onLogHours={() => {
+            setClaimEvent(selected);
+            setSelected(undefined);
+          }}
+        />
+      )}
+      {claimEvent && (
+        <HourClaimDialog
+          event={claimEvent}
+          accessToken={accessToken}
+          onUnauthorized={onUnauthorized}
+          onClose={() => {
+            setClaimEvent(undefined);
+            setSelected(claimEvent);
+          }}
+          onSubmitted={() => {
+            setClaimEvent(undefined);
+            setNotice('Hours submitted for review.');
+            closeEvent();
+          }}
         />
       )}
     </>

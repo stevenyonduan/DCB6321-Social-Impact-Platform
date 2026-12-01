@@ -24,6 +24,9 @@ const SearchPage = lazy(() =>
 const MyEvents = lazy(() =>
   import('./pages/MyEvents').then(({ MyEvents }) => ({ default: MyEvents })),
 );
+const MyHours = lazy(() =>
+  import('./pages/MyHours').then(({ MyHours }) => ({ default: MyHours })),
+);
 const Home = lazy(() =>
   import('./pages/Home').then(({ Home }) => ({ default: Home })),
 );
@@ -58,6 +61,7 @@ const pageTitles: Record<
   home: 'Your community',
   search: 'Search',
   events: 'My Events',
+  'events/hours': 'My Hours',
   profile: 'Profile',
   'profile/saved-posts': 'Saved posts',
 };
@@ -65,7 +69,10 @@ const pageTitles: Record<
 function pageAfterSignIn() {
   const requested = new URLSearchParams(window.location.search).get('next');
   const route = requested?.startsWith('/') ? requested.slice(1) : '';
-  return isPostPage(route) || isMemberPage(route) || route === 'search'
+  return isPostPage(route) ||
+    isMemberPage(route) ||
+    route === 'search' ||
+    route === 'events/hours'
     ? route
     : undefined;
 }
@@ -104,7 +111,10 @@ export default function App() {
   const redirectToLogin = accountPage && state.status === 'anonymous';
   const visiblePage = redirectToLogin ? 'login' : page;
   const returnPage =
-    isPostPage(page) || isMemberPage(page) || page === 'search'
+    isPostPage(page) ||
+    isMemberPage(page) ||
+    page === 'search' ||
+    page === 'events/hours'
       ? page
       : page === 'login' || page === 'signup' || page === 'verify-email'
         ? pageAfterSignIn()
@@ -287,6 +297,21 @@ export default function App() {
             <MyEvents
               key={state.profile.id}
               profile={state.profile}
+              accessToken={state.accessToken}
+              onUnauthorized={expireSession}
+            />
+          </Suspense>
+        )}
+        {visiblePage === 'events/hours' && state.status === 'ready' && (
+          <Suspense
+            fallback={
+              <p className="content-width" role="status">
+                Loading your hours…
+              </p>
+            }
+          >
+            <MyHours
+              key={state.profile.id}
               accessToken={state.accessToken}
               onUnauthorized={expireSession}
             />
