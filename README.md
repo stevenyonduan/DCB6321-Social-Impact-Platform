@@ -188,3 +188,12 @@ and OWNER-only addition/removal are documented in [organization management](back
 This guide includes current contracts, exact V004/preflight SQL, explicit legacy reconciliation,
 concurrency/security rules, verification results and manual Supabase/Render rollout steps. The earlier
 [organization profile guide](backend/ORGANIZATIONS.md) retains the original ticket's history.
+
+## Volunteer hour claims (SCRUM-72)
+
+The backend supports private hour submission/history and organization OWNER/ADMIN review.
+See [hours APIs, approved rules, V012 migration instructions and frontend handoff](backend/HOURS.md).
+Standalone claims or completed-event-linked claims require a UTC work date, 0.01–24.00 hours and
+text evidence. Self-review is prohibited; approval/denial is terminal. V012 is additive and manual,
+requires independent review and must precede serving hours requests. It has not been applied to
+live Supabase by this implementation. No frontend/profile changes, deployment or live SQL are included.

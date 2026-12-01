@@ -415,3 +415,31 @@ These omissions are limitations of the supplied design, not approved defaults. D
 ## Existing development health endpoint
 
 The current scaffold separately implements GET /api/health with no request body or authentication and a 200 JSON response of {"status":"UP"}. This was permitted by the readiness request; it is not a product endpoint specified in the DDD. It checks process availability, not database, Auth or Storage connectivity. No product endpoints are implemented by this readiness work.
+
+## SCRUM-72: hour claims and review
+
+The approved [hours contract](../backend/HOURS.md) supersedes historical D10 ambiguities for this
+bounded feature. All operations require a verified Supabase session and provisioned application account,
+use allowlisted DTOs and return `Cache-Control: no-store`.
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| POST | `/api/users/me/hours` | 201 personal PENDING claim |
+| GET | `/api/users/me/hours` | 200 private personal history |
+| GET | `/api/organizations/me/hours` | 200 current manager's organization queue |
+| PATCH | `/api/organizations/me/hours/{claimId}/decision` | 200 persisted APPROVED/DENIED claim |
+
+POST accepts only organizationId, optional eventId, workDate, hours and description. Required UTC
+workDate cannot be future; exact decimal hours are 0.01–24.00 with ≤2 fractional digits. Evidence is
+trimmed nonblank plain text, ≤2,000 Unicode code points. Optional events must have ended, belong to
+the organization and cover the UTC date under `[start,end)`. Registration/membership is unnecessary.
+PATCH accepts only status APPROVED/DENIED. Current persisted OWNER/ADMIN authority, non-self-review,
+scoped claim access and pending state are rechecked transactionally. Repeats return 409; missing and
+other-organization claims share 404. Identity and timestamps are server-derived.
+
+Both GETs accept status/page/size (defaults page 0, size 20; bounds 0–10000 / 1–100). Personal default
+includes all statuses, newest first; organization default is PENDING, oldest first. Filtering precedes
+size+1 pagination with `{items,page,size,hasNext}`. No total or aggregate hours is supplied. Personal
+history survives organization changes. Review DTOs add volunteerFirstName/volunteerLastName/canReview
+without exposing email/private profile data. See the linked contract for exact fields, errors,
+examples, manual testing and SCRUM-73/74 handoff. Photo evidence and frontend implementation remain deferred.
