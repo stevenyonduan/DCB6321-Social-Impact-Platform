@@ -1,6 +1,8 @@
 package edu.gatech.sip6321.hours;
 
+import edu.gatech.sip6321.auth.ProfileFailure;
 import edu.gatech.sip6321.organization.OrganizationFailure;
+import java.math.BigDecimal;
 import java.sql.*;
 import java.time.*;
 import java.util.*;
@@ -143,6 +145,56 @@ public class HourClaimRepository {
                         .param("offset", (long) page * size);
         if (status != null) query.param("status", status.name());
         return query.query(this::row).list();
+    }
+
+    VerifiedHoursSummary volunteerHours(UUID volunteer) {
+        var rows =
+                jdbc.sql(
+                                """
+                                SELECT o.id, o.name, COALESCE(SUM(h.hours), 0) AS hours
+                                FROM public.users u
+                                LEFT JOIN public.logged_hours h
+                                  ON h.volunteer_id = u.id AND h.status = 'APPROVED'
+                                LEFT JOIN public.organizations o ON o.id = h.organization_id
+                                WHERE u.id = :volunteer
+                                GROUP BY o.id, o.name
+                                ORDER BY hours DESC, lower(o.name), o.id
+                                """)
+                        .param("volunteer", volunteer)
+                        .query(
+                                (r, n) ->
+                                        new VerifiedHoursSummary.OrganizationHours(
+                                                r.getObject("id", UUID.class),
+                                                r.getString("name"),
+                                                r.getBigDecimal("hours")))
+                        .list();
+        if (rows.isEmpty()) throw ProfileFailure.memberMissing();
+
+        // An existing member with no verified hours has one row with no organization.
+        var organizations = rows.stream().filter(row -> row.organizationId() != null).toList();
+        BigDecimal total =
+                organizations.stream()
+                        .map(VerifiedHoursSummary.OrganizationHours::hours)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new VerifiedHoursSummary(total, organizations);
+    }
+
+    VerifiedHoursSummary.OrganizationTotal organizationHours(UUID organization) {
+        var total =
+                jdbc.sql(
+                                """
+                                SELECT COALESCE(SUM(h.hours), 0)
+                                FROM public.organizations o
+                                LEFT JOIN public.logged_hours h
+                                  ON h.organization_id = o.id AND h.status = 'APPROVED'
+                                WHERE o.id = :organization
+                                GROUP BY o.id
+                                """)
+                        .param("organization", organization)
+                        .query(BigDecimal.class)
+                        .optional()
+                        .orElseThrow(OrganizationFailure::missing);
+        return new VerifiedHoursSummary.OrganizationTotal(total);
     }
 
     private Row row(ResultSet r, int n) throws SQLException {

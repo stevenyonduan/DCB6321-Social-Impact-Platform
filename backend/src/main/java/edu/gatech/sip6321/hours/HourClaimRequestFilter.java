@@ -18,7 +18,8 @@ public class HourClaimRequestFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest r) {
         return !path(r).matches(
-                        "/api/users/me/hours|/api/organizations/me/hours|/api/organizations/me/hours/[^/]+/decision");
+                        "/api/users/me/hours|/api/organizations/me/hours|/api/organizations/me/hours/[^/]+/decision"
+                                + "|/api/(?:users|organizations)/[^/]+/volunteer-hours");
     }
 
     @Override

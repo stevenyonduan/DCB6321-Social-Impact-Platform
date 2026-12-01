@@ -566,6 +566,66 @@ class HourClaimPersistenceIT {
     }
 
     @Test
+    void profileSummariesCountAllApprovedHoursAndExposeOnlyAggregates() throws Exception {
+        jdbc.update(
+                "UPDATE public.organizations SET name = 'Park Stewards' WHERE id = ?", otherOrg);
+        var date = LocalDate.of(2026, 11, 29);
+        var handle = headers("volunteer");
+        for (int i = 0; i < 21; i++) {
+            var claim = submit("volunteer");
+            decide("owner", claim.id(), HourClaimStatus.APPROVED);
+        }
+        for (String hours : List.of("0.10", "0.20")) {
+            var claim =
+                    service.submit(
+                            handle,
+                            new SubmitHourClaimRequest(
+                                    otherOrg,
+                                    null,
+                                    date,
+                                    new BigDecimal(hours),
+                                    "Private evidence"));
+            decide("other-owner", claim.id(), HourClaimStatus.APPROVED);
+        }
+        submit("volunteer");
+        decide("owner", submit("volunteer").id(), HourClaimStatus.DENIED);
+        decide("admin", submit("other").id(), HourClaimStatus.APPROVED);
+
+        mvc.perform(
+                        get("/api/users/" + volunteer + "/volunteer-hours")
+                                .header("Authorization", "Bearer other"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$.totalHours").value(73.8))
+                .andExpect(jsonPath("$.organizations.length()").value(2))
+                .andExpect(jsonPath("$.organizations[0].length()").value(3))
+                .andExpect(jsonPath("$.organizations[0].organizationId").value(org.toString()))
+                .andExpect(jsonPath("$.organizations[0].organizationName").value("Food Bank"))
+                .andExpect(jsonPath("$.organizations[0].hours").value(73.5))
+                .andExpect(jsonPath("$.organizations[1].organizationId").value(otherOrg.toString()))
+                .andExpect(jsonPath("$.organizations[1].hours").value(0.3));
+        mvc.perform(
+                        get("/api/organizations/" + org + "/volunteer-hours")
+                                .header("Authorization", "Bearer volunteer"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$.totalHours").value(77.0));
+        assertThat(service.volunteerHours(handle, admin).totalHours()).isEqualByComparingTo("0");
+        assertThat(service.volunteerHours(handle, admin).organizations()).isEmpty();
+        assertThat(service.organizationHours(handle, organization()).totalHours())
+                .isEqualByComparingTo("0");
+
+        for (String path : List.of("/api/users/", "/api/organizations/")) {
+            mvc.perform(get(path + org + "/volunteer-hours")).andExpect(status().isUnauthorized());
+            mvc.perform(
+                            get(path + UUID.randomUUID() + "/volunteer-hours")
+                                    .header("Authorization", "Bearer volunteer"))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
     void httpPrivacyAndReviewConflict() throws Exception {
         var claim = submit("volunteer");
         mvc.perform(get("/api/users/me/hours").header("Authorization", "Bearer other"))

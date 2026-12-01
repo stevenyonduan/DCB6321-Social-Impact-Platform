@@ -203,3 +203,10 @@ Requests reject duplicate/unknown/protected fields and invalid query parameters.
 responses are allowlisted/private/no-store, 401 carries a Bearer challenge, and failures use sanitized
 fixed messages. Description text is not trusted HTML, and request/claim toString output is redacted.
 No public history, live migration, credentials, Storage changes or frontend code are introduced.
+
+## Verified hours on profiles
+
+The signed-in profile summaries expose totals for approved hours. Member summaries also expose
+approved subtotals by organization. Organization summaries expose one total across volunteers.
+Claim evidence, dates, identities of individual contributors in organization totals, and review
+history remain behind their existing scoped endpoints. No browser grants or RLS policies changed.

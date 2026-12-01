@@ -15,6 +15,8 @@ import {
   ProfileBio,
 } from '../components/PersonalProfileLayout';
 
+import { VerifiedHoursCard } from '../components/VerifiedHoursCard';
+
 export function MemberProfile({
   id,
   account,
@@ -106,6 +108,14 @@ export function MemberProfile({
       <div className="profile-community">
         <ProfileBio bio={result.bio} />
         <MyActivity account={account} authorId={result.id} />
+      </div>
+      <div className="profile-sidebar">
+        <VerifiedHoursCard
+          id={result.id}
+          kind="member"
+          accessToken={accessToken}
+          onUnauthorized={onUnauthorized}
+        />
       </div>
     </PersonalProfileLayout>
   );

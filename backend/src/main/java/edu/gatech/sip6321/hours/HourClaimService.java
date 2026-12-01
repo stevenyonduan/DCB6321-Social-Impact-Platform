@@ -93,6 +93,19 @@ public class HourClaimService {
                 .review(account.id());
     }
 
+    @Transactional(readOnly = true)
+    public VerifiedHoursSummary volunteerHours(List<String> headers, UUID memberId) {
+        authorization.account(headers);
+        return rows.volunteerHours(memberId);
+    }
+
+    @Transactional(readOnly = true)
+    public VerifiedHoursSummary.OrganizationTotal organizationHours(
+            List<String> headers, UUID organizationId) {
+        authorization.account(headers);
+        return rows.organizationHours(organizationId);
+    }
+
     private void pagination(int page, int size) {
         if (page < 0 || page > 10000 || size < 1 || size > 100) throw HourClaimFailure.invalid();
     }

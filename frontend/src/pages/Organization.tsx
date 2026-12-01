@@ -22,6 +22,8 @@ import { useProfileInterests } from '../components/useProfileInterests';
 import { EditOrganizationAdmins } from './EditOrganizationAdmins';
 import { OrganizationOpportunities } from './OrganizationOpportunities';
 
+import { VerifiedHoursCard } from '../components/VerifiedHoursCard';
+
 const monthAndYear = new Intl.DateTimeFormat('en-US', {
   month: 'long',
   year: 'numeric',
@@ -372,18 +374,29 @@ export function OrganizationPage({
             </fieldset>
           </form>
         )}
-        <section className="profile-card" aria-labelledby="organization-about">
-          <h2 id="organization-about">About</h2>
-          {profile.description?.trim() ? (
-            <p className="profile-bio">{profile.description}</p>
-          ) : (
-            <p className="profile-empty">No description yet.</p>
-          )}
-          <ProfileInterestTags
-            interests={interests}
-            editing={canEdit && draft !== undefined}
+        <div className="profile-community">
+          <section
+            className="profile-card"
+            aria-labelledby="organization-about"
+          >
+            <h2 id="organization-about">About</h2>
+            {profile.description?.trim() ? (
+              <p className="profile-bio">{profile.description}</p>
+            ) : (
+              <p className="profile-empty">No description yet.</p>
+            )}
+            <ProfileInterestTags
+              interests={interests}
+              editing={canEdit && draft !== undefined}
+            />
+          </section>
+          <VerifiedHoursCard
+            id={profile.id}
+            kind="organization"
+            accessToken={accessToken}
+            onUnauthorized={onUnauthorized}
           />
-        </section>
+        </div>
         <section
           className="profile-card"
           aria-labelledby="organization-details"

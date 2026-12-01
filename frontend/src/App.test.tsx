@@ -14,6 +14,13 @@ import App from './App';
 import { loadInterestCatalog } from './api/interests';
 import { loadFollowStatus, updateFollow } from './api/follows';
 import { ApiError } from './api/auth';
+import { loadOrganizationHours, loadVolunteerHours } from './api/hours';
+
+vi.mock('./api/hours', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api/hours')>()),
+  loadVolunteerHours: vi.fn(),
+  loadOrganizationHours: vi.fn(),
+}));
 
 vi.mock('./api/follows', () => ({
   loadFollowStatus: vi.fn(async () => false),
@@ -459,7 +466,7 @@ describe('directory search', () => {
     const signedOut = render(<App />);
     await screen.findByLabelText('Email address');
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(window.location.pathname).toBe('/login');
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
     signedOut.unmount();
 
     restore();
@@ -473,6 +480,7 @@ describe('directory search', () => {
     await searchFromFeed();
     await screen.findByLabelText('Email address');
     expect(screen.queryByRole('tablist')).toBeNull();
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
   });
 });
 
@@ -1862,6 +1870,12 @@ async function fill(mode: 'signup' | 'login' = 'login') {
 
 beforeEach(() => {
   vi.stubEnv('VITE_API_BASE_URL', '/api');
+  vi.mocked(loadVolunteerHours)
+    .mockReset()
+    .mockResolvedValue({ totalHours: 0, organizations: [] });
+  vi.mocked(loadOrganizationHours)
+    .mockReset()
+    .mockResolvedValue({ totalHours: 0 });
   vi.mocked(loadInterestCatalog).mockReset().mockResolvedValue([]);
   vi.mocked(loadFollowStatus).mockReset().mockResolvedValue(false);
   vi.mocked(updateFollow).mockReset().mockResolvedValue(undefined);
@@ -2931,6 +2945,133 @@ describe('community posts', () => {
     render(<App />);
     await screen.findByText(created.textContent);
     expect(screen.queryByText(existing.textContent)).toBeNull();
+  });
+});
+
+describe('verified hours on profiles', () => {
+  const memberId = 'da4b6681-8301-4313-b734-ad76030d0446';
+  const organizationHoursPath = `/api${organizationPath}/volunteer-hours`;
+  const summary = {
+    totalHours: 24.5,
+    organizations: [
+      { organizationId, organizationName: organization.name, hours: 16 },
+      {
+        organizationId: memberId,
+        organizationName: 'Atlanta Park Stewards',
+        hours: 8.5,
+      },
+    ],
+  };
+  const fallback = (url: string) => {
+    if (url === '/api/users/me') return json(profile);
+    if (url === `/api/users/${memberId}`)
+      return json({
+        id: memberId,
+        firstName: 'Jordan',
+        lastName: 'Davis',
+        bio: null,
+        avatarUrl: null,
+      });
+    if (url === `/api${organizationPath}`) return json(organization);
+    if (url === feedPath) return json(emptyFeed);
+    if (url === opportunityPath) return json(emptyOpportunities);
+    throw new Error('Unexpected request');
+  };
+
+  beforeEach(async () => {
+    restore();
+    const api =
+      await vi.importActual<typeof import('./api/hours')>('./api/hours');
+    vi.mocked(loadVolunteerHours).mockImplementation(api.loadVolunteerHours);
+    vi.mocked(loadOrganizationHours).mockImplementation(
+      api.loadOrganizationHours,
+    );
+  });
+
+  it('puts the owner card under account details and links the organization breakdown', async () => {
+    window.history.replaceState(null, '', '/profile');
+    const path = `/api/users/${id}/volunteer-hours`;
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      url === path ? json(summary) : fallback(String(url)),
+    );
+    render(<App />);
+    const card = await screen.findByRole('region', { name: 'Volunteer hours' });
+    const details = screen.getByRole('region', { name: 'Account details' });
+    expect(details.nextElementSibling).toBe(card);
+    expect(
+      (await within(card).findByText('24.5')).parentElement?.textContent,
+    ).toBe('24.5 verified hours');
+    expect(
+      within(card).getByRole('link', { name: 'My Hours' }).getAttribute('href'),
+    ).toBe('/events/hours');
+    const breakdown = within(card).getByText('See breakdown');
+    expect(breakdown.parentElement?.hasAttribute('open')).toBe(false);
+    await userEvent.click(breakdown);
+    expect(breakdown.parentElement?.hasAttribute('open')).toBe(true);
+    expect(
+      within(card)
+        .getByRole('link', { name: organization.name })
+        .getAttribute('href'),
+    ).toBe(organizationPath);
+    expect(within(card).getByText('8.5 h')).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith(
+      path,
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer access-token',
+        }),
+      }),
+    );
+  });
+
+  it('shows only a verified summary in the right column of a member profile', async () => {
+    window.history.replaceState(null, '', `/members/${memberId}`);
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      url === `/api/users/${memberId}/volunteer-hours`
+        ? json({ totalHours: 0, organizations: [] })
+        : fallback(String(url)),
+    );
+    render(<App />);
+    const card = await screen.findByRole('region', { name: 'Volunteer hours' });
+    expect(card.parentElement?.classList.contains('profile-sidebar')).toBe(
+      true,
+    );
+    expect(
+      (await within(card).findByText('0')).parentElement?.textContent,
+    ).toBe('0 verified hours');
+    expect(within(card).queryByText('See breakdown')).toBeNull();
+    expect(within(card).queryByRole('link', { name: 'My Hours' })).toBeNull();
+    expect(fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('/api/users/me/hours'),
+      expect.anything(),
+    );
+  });
+
+  it('shows an organization total under About and can retry a summary failure', async () => {
+    window.history.replaceState(null, '', organizationPath);
+    let attempts = 0;
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      url === organizationHoursPath
+        ? ++attempts === 1
+          ? json({ code: 'HOURS_UNAVAILABLE' }, 503)
+          : json({ totalHours: 16.75 })
+        : fallback(String(url)),
+    );
+    render(<App />);
+    const card = await screen.findByRole('region', {
+      name: 'Verified volunteer hours',
+    });
+    expect(
+      screen.getByRole('region', { name: 'About' }).nextElementSibling,
+    ).toBe(card);
+    await within(card).findByText('Couldn’t load verified hours.');
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'Try again' }),
+    );
+    expect(
+      (await within(card).findByText('16.75')).parentElement?.textContent,
+    ).toBe('16.75 hours');
+    expect(within(card).queryByText('See breakdown')).toBeNull();
   });
 });
 
