@@ -12,6 +12,7 @@ export function RegisteredEventDialog({
   onUnauthorized,
   onClose,
   onCanceled,
+  onLogHours,
 }: {
   event: MyRegistration;
   now: number;
@@ -20,6 +21,7 @@ export function RegisteredEventDialog({
   onUnauthorized: () => void;
   onClose: () => void;
   onCanceled: () => void;
+  onLogHours: () => void;
 }) {
   const keepButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -165,6 +167,13 @@ export function RegisteredEventDialog({
         <p className="form-error" role="alert">
           {error}
         </p>
+      )}
+      {ended && (
+        <div className="registered-event-actions">
+          <button className="button primary" type="button" onClick={onLogHours}>
+            Log hours
+          </button>
+        </div>
       )}
       {needsStatus ? (
         <button

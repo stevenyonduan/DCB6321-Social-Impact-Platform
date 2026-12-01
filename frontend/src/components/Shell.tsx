@@ -63,7 +63,13 @@ export function Header({
                 </PageLink>
                 <PageLink
                   page="events"
-                  aria-current={page === 'events' ? 'page' : undefined}
+                  aria-current={
+                    page === 'events'
+                      ? 'page'
+                      : page === 'events/hours'
+                        ? 'location'
+                        : undefined
+                  }
                 >
                   Events
                 </PageLink>
