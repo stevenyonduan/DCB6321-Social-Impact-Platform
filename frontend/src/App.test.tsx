@@ -466,7 +466,7 @@ describe('directory search', () => {
     const signedOut = render(<App />);
     await screen.findByLabelText('Email address');
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(window.location.pathname).toBe('/login');
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
     signedOut.unmount();
 
     restore();
@@ -480,6 +480,7 @@ describe('directory search', () => {
     await searchFromFeed();
     await screen.findByLabelText('Email address');
     expect(screen.queryByRole('tablist')).toBeNull();
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
   });
 });
 
