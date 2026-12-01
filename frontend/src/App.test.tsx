@@ -118,6 +118,364 @@ function restore() {
   localStorage.setItem('sow-auth-session', JSON.stringify(session()));
 }
 
+describe('directory search', () => {
+  const query = 'park & cleanup';
+  const searchPath = (category: string, page = 0, term = query, size = '20') =>
+    `/api/search/${category}?${new URLSearchParams({ q: term, page: String(page), size })}`;
+  const opportunity = {
+    id: '3a5b0fd2-7d4a-4bd9-8d71-dca84dd08792',
+    organizationId,
+    organizationName: organization.name,
+    title: 'Piedmont Park Cleanup',
+    description: 'Pick up litter by the walking paths.',
+    location: 'Atlanta, GA',
+    eventStart: '2099-01-15T15:00:00Z',
+    eventEnd: '2099-01-15T17:00:00Z',
+    imageUrl: null,
+    registrationType: 'EXTERNAL',
+    registrationUrl: 'https://example.org/register',
+  };
+  const member = {
+    id: 'da4b6681-8301-4313-b734-ad76030d0446',
+    firstName: 'Jordan',
+    lastName: 'Davis',
+    bio: 'I volunteer on weekends.',
+    avatarUrl: null,
+  };
+  const fallback = (url: string) => {
+    if (url === '/api/users/me') return json(profile);
+    if (url === globalOpportunityPath || url === opportunityPath)
+      return json(emptyOpportunities);
+    if (url === homeFeedPath || url === feedPath) return json(emptyFeed);
+    if (url === `/api${organizationPath}`) return json(organization);
+    if (url === `/api/users/${member.id}`) return json(member);
+    throw new Error('Unexpected request');
+  };
+
+  async function searchFromFeed(term = query) {
+    const user = userEvent.setup();
+    const field = await screen.findByRole('searchbox');
+    await user.type(field, `${term}{Enter}`);
+    return user;
+  }
+
+  it('previews two ranked hits per category and opens a result from the keyboard', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    const otherOpportunity = {
+      ...opportunity,
+      id: 'second-event',
+      title: 'Creek Cleanup',
+    };
+    const avatarUrl = 'https://example.test/preview-avatar.jpg';
+    const otherMember = {
+      ...member,
+      id: profile.id,
+      firstName: 'Sam',
+      lastName: 'Example',
+    };
+    const previewPage = { ...emptyOpportunities, size: 2 };
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === searchPath('opportunities', 0, query, '2'))
+        return json({
+          ...previewPage,
+          items: [opportunity, otherOpportunity],
+          hasNext: true,
+        });
+      if (url === searchPath('organizations', 0, query, '2'))
+        return json({ ...previewPage, items: [organization] });
+      if (url === searchPath('people', 0, query, '2'))
+        return json({
+          ...previewPage,
+          items: [{ ...member, avatarUrl }, otherMember],
+        });
+      return fallback(String(url));
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    const field = await screen.findByRole('searchbox');
+    await user.type(field, query);
+    const preview = within(
+      screen.getByRole('region', { name: 'Search preview' }),
+    );
+    const person = await preview.findByRole('button', { name: 'Jordan Davis' });
+    const fallbackPerson = preview.getByRole('button', { name: 'Sam Example' });
+    expect(person.querySelector('img')?.getAttribute('src')).toBe(avatarUrl);
+    expect(fallbackPerson.querySelector('.community-avatar')?.textContent).toBe(
+      'SE',
+    );
+    expect(
+      preview.getAllByRole('heading').map((heading) => heading.textContent),
+    ).toEqual(['Opportunities', 'Organizations', 'People']);
+    expect(preview.getAllByRole('button')).toEqual([
+      preview.getByRole('button', { name: opportunity.title }),
+      preview.getByRole('button', { name: otherOpportunity.title }),
+      preview.getByRole('button', { name: organization.name }),
+      person,
+      fallbackPerson,
+      preview.getByRole('button', { name: 'See all results' }),
+    ]);
+    await user.keyboard('{ArrowDown}{Enter}');
+    const dialog = await screen.findByRole('dialog', {
+      name: opportunity.title,
+    });
+    expect(window.location.pathname).toBe('/home');
+    expect(
+      within(dialog).getByRole('link', { name: 'Register on example.org' }),
+    ).toBeTruthy();
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close event details' }),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(screen.queryByRole('region', { name: 'Search preview' })).toBeNull();
+
+    await user.clear(field);
+    await user.type(field, query);
+    const people = await screen.findByRole('button', { name: 'Jordan Davis' });
+    await user.click(people);
+    await screen.findByRole('heading', { name: 'Jordan Davis', level: 1 });
+    expect(window.location.pathname).toBe(`/members/${member.id}`);
+  });
+
+  it('aborts stale previews and opens full results even when the current preview is empty', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    let finishStale: ((response: Response) => void) | undefined;
+    let staleSignal: AbortSignal | null | undefined;
+    vi.mocked(fetch).mockImplementation(async (url, options) => {
+      if (url === searchPath('opportunities', 0, 'old', '2')) {
+        staleSignal = options?.signal;
+        return new Promise((resolve) => {
+          finishStale = resolve;
+        });
+      }
+      if (
+        String(url).includes('/api/search/') &&
+        String(url).endsWith('&size=2')
+      )
+        return json({ ...emptyOpportunities, size: 2 });
+      if (
+        url === searchPath('opportunities', 0, 'new') ||
+        url === searchPath('opportunities', 0, 'x')
+      )
+        return json(emptyOpportunities);
+      return fallback(String(url));
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    const field = await screen.findByRole('searchbox');
+    await user.type(field, 'x');
+    expect(screen.queryByRole('region', { name: 'Search preview' })).toBeNull();
+    await user.keyboard('{Enter}');
+    await screen.findByText('No opportunities found for “x”.');
+    const resultsField = screen.getByRole('searchbox');
+    await user.clear(resultsField);
+    await user.type(resultsField, 'old');
+    await waitFor(() => expect(staleSignal).toBeDefined());
+    await user.clear(resultsField);
+    await user.type(resultsField, 'new');
+    expect(staleSignal?.aborted).toBe(true);
+    await act(async () =>
+      finishStale?.(
+        json({ ...emptyOpportunities, size: 2, items: [opportunity] }),
+      ),
+    );
+    await screen.findByText('No preview matches.');
+    expect(screen.queryByText(opportunity.title)).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'People' })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: 'Search preview' })).toBeNull();
+    await user.type(resultsField, ' ');
+    await user.click(screen.getByRole('button', { name: 'See all results' }));
+    await screen.findByText('No opportunities found for “new”.');
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe(
+      'Opportunities',
+    );
+  });
+
+  it('opens opportunities first, appends ranked pages, and opens the existing details dialog', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    const next = { ...opportunity, id: 'second-event', title: 'Creek Cleanup' };
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === searchPath('opportunities'))
+        return json({
+          ...emptyOpportunities,
+          items: [opportunity],
+          hasNext: true,
+        });
+      if (url === searchPath('opportunities', 1))
+        return json({
+          ...emptyOpportunities,
+          page: 1,
+          items: [opportunity, next],
+        });
+      return fallback(String(url));
+    });
+
+    render(<App />);
+    const user = await searchFromFeed('  park &  cleanup  ');
+    const event = await screen.findByRole('button', {
+      name: opportunity.title,
+    });
+    expect(window.location.pathname).toBe('/search');
+    expect(window.location.search).toBe('');
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Opportunities',
+      'Organizations',
+      'People',
+    ]);
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe(
+      'Opportunities',
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      searchPath('opportunities'),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer access-token',
+        }),
+      }),
+    );
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) => String(url).includes('/api/search/')),
+    ).toHaveLength(1);
+
+    await user.click(event);
+    const details = within(
+      screen.getByRole('dialog', { name: opportunity.title }),
+    );
+    expect(
+      details
+        .getByRole('link', { name: 'Register on example.org' })
+        .getAttribute('href'),
+    ).toBe(opportunity.registrationUrl);
+    await user.click(
+      details.getByRole('button', { name: 'Close event details' }),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(event));
+
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('button', { name: next.title });
+    expect(
+      screen
+        .getAllByRole('listitem')
+        .filter((row) => row.matches('.search-result'))
+        .map((row) => within(row).getByRole('heading').textContent),
+    ).toEqual([opportunity.title, next.title]);
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('switches categories, opens both profile types, and restores results on Back', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === searchPath('opportunities')) return json(emptyOpportunities);
+      if (url === searchPath('organizations'))
+        return json({ ...emptyOpportunities, items: [organization] });
+      if (url === searchPath('people'))
+        return json({ ...emptyOpportunities, items: [member] });
+      return fallback(String(url));
+    });
+    render(<App />);
+    const user = await searchFromFeed();
+    await screen.findByText(`No opportunities found for “${query}”.`);
+
+    await user.click(screen.getByRole('tab', { name: 'Organizations' }));
+    await user.click(
+      await screen.findByRole('link', { name: organization.name }),
+    );
+    await screen.findByRole('heading', { name: organization.name, level: 1 });
+    window.history.back();
+    await screen.findByRole('link', { name: organization.name });
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe(
+      'Organizations',
+    );
+    expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe(query);
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) => url === searchPath('organizations')),
+    ).toHaveLength(1);
+
+    screen.getByRole('tab', { selected: true }).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(await screen.findByRole('link', { name: 'Jordan Davis' }));
+    await screen.findByRole('heading', { name: 'Jordan Davis', level: 1 });
+    expect(window.location.pathname).toBe(`/members/${member.id}`);
+  });
+
+  it('ignores outdated requests, retries the active category, and resets on a new query', async () => {
+    restore();
+    window.history.replaceState(null, '', '/home');
+    let finishOldRequest: ((response: Response) => void) | undefined;
+    let oldSignal: AbortSignal | null | undefined;
+    let peopleAttempts = 0;
+    vi.mocked(fetch).mockImplementation(async (url, options) => {
+      if (url === searchPath('opportunities')) {
+        oldSignal = options?.signal;
+        return new Promise((resolve) => {
+          finishOldRequest = resolve;
+        });
+      }
+      if (url === searchPath('people')) {
+        peopleAttempts++;
+        if (peopleAttempts === 1)
+          return json({ code: 'SEARCH_UNAVAILABLE' }, 503);
+        return json(emptyOpportunities);
+      }
+      if (url === searchPath('opportunities', 0, 'gardens'))
+        return json(emptyOpportunities);
+      return fallback(String(url));
+    });
+
+    render(<App />);
+    const user = await searchFromFeed();
+    await screen.findByText('Searching opportunities…');
+    await waitFor(() => expect(oldSignal).toBeDefined());
+    await user.click(screen.getByRole('tab', { name: 'People' }));
+    await screen.findByText('Couldn’t load search results.');
+    expect(oldSignal?.aborted).toBe(true);
+    await act(async () =>
+      finishOldRequest?.(json({ ...emptyOpportunities, items: [opportunity] })),
+    );
+    expect(screen.queryByText(opportunity.title)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText(`No people found for “${query}”.`);
+    expect(peopleAttempts).toBe(2);
+    const field = screen.getByRole('searchbox');
+    await user.clear(field);
+    await user.type(field, 'gardens{Enter}');
+    await screen.findByText('No opportunities found for “gardens”.');
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe(
+      'Opportunities',
+    );
+  });
+
+  it('requires sign-in and uses the session-expiry flow for a 401', async () => {
+    window.history.replaceState(null, '', '/search');
+    const signedOut = render(<App />);
+    await screen.findByLabelText('Email address');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(window.location.pathname).toBe('/login');
+    signedOut.unmount();
+
+    restore();
+    window.history.replaceState(null, '', '/home');
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === searchPath('opportunities'))
+        return json({ code: 'UNAUTHORIZED' }, 401);
+      return fallback(String(url));
+    });
+    render(<App />);
+    await searchFromFeed();
+    await screen.findByLabelText('Email address');
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+});
+
 describe('organization profile', () => {
   it.each(['/profile', organizationPath])(
     'opens the feed when a signed-in user clicks the logo from %s',

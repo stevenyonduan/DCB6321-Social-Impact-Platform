@@ -9,6 +9,7 @@ export type Page =
   | 'signup'
   | 'verify-email'
   | 'home'
+  | 'search'
   | 'events'
   | 'profile'
   | 'profile/saved-posts'
@@ -34,6 +35,7 @@ export function isMemberPage(page: string): page is MemberPage {
 export function isAccountPage(page: Page) {
   return (
     page === 'home' ||
+    page === 'search' ||
     page === 'events' ||
     page === 'profile' ||
     page === 'profile/saved-posts' ||
@@ -49,6 +51,7 @@ export function getPage(): Page {
   if (path === '/signup') return 'signup';
   if (path === '/verify-email') return 'verify-email';
   if (path === '/home') return 'home';
+  if (path === '/search') return 'search';
   if (path === '/events') return 'events';
   if (path === '/profile') return 'profile';
   if (path === '/profile/saved-posts') return 'profile/saved-posts';

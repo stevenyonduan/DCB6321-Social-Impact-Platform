@@ -1,4 +1,7 @@
-import { ArrowUpRight, LogOut } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { ArrowUpRight, LogOut, Search, X } from 'lucide-react';
+import { SearchForm } from './SearchForm';
+import type { CommunityAccount } from './CommunityPost';
 import logo from '../assets/sow-logo.png';
 import { PageLink } from '../components/PageLink';
 import type { Page } from '../navigation';
@@ -6,20 +9,22 @@ import { isAccountPage } from '../navigation';
 
 export function Header({
   page,
-  signedIn,
+  account,
   onLogout,
+  onSearch,
 }: {
   page: Page;
-  signedIn: boolean;
+  account?: CommunityAccount;
   onLogout: () => void;
+  onSearch: (query: string) => void;
 }) {
   return (
     <header className="site-header">
       <div className="header-inner">
         <PageLink
-          page={signedIn ? 'home' : 'landing'}
+          page={account ? 'home' : 'landing'}
           className="brand"
-          aria-label={signedIn ? 'SOW feed' : 'SOW home'}
+          aria-label={account ? 'SOW feed' : 'SOW home'}
         >
           <img src={logo} alt="SOW" width="64" height="64" />
           <span>
@@ -28,6 +33,9 @@ export function Header({
             Social.
           </span>
         </PageLink>
+        {account && isAccountPage(page) && page !== 'search' && (
+          <HeaderSearch key={page} account={account} onSearch={onSearch} />
+        )}
         <nav aria-label="Main navigation">
           {page === 'landing' ? (
             <>
@@ -80,6 +88,64 @@ export function Header({
         </nav>
       </div>
     </header>
+  );
+}
+
+function HeaderSearch({
+  account,
+  onSearch,
+}: {
+  account: CommunityAccount;
+  onSearch: (query: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const panel = useId();
+  const close = () => {
+    setExpanded(false);
+    toggle.current?.focus();
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="header-search-toggle"
+        ref={toggle}
+        aria-expanded={expanded}
+        aria-controls={panel}
+        aria-label={expanded ? 'Close search' : 'Open search'}
+        onClick={() => {
+          if (expanded) close();
+          else {
+            setExpanded(true);
+            requestAnimationFrame(() => input.current?.focus());
+          }
+        }}
+      >
+        {expanded ? <X aria-hidden="true" /> : <Search aria-hidden="true" />}
+      </button>
+      <div
+        id={panel}
+        className={
+          expanded ? 'header-search header-search-open' : 'header-search'
+        }
+        onKeyDown={(event) => {
+          if (
+            expanded &&
+            !event.defaultPrevented &&
+            event.key === 'Escape' &&
+            !(event.target instanceof Element && event.target.closest('dialog'))
+          ) {
+            event.preventDefault();
+            close();
+          }
+        }}
+      >
+        <SearchForm inputRef={input} onSearch={onSearch} account={account} />
+      </div>
+    </>
   );
 }
 
