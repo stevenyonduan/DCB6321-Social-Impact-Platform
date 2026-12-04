@@ -152,7 +152,7 @@ export default function App() {
         : isMemberPage(visiblePage)
           ? 'Member profile'
           : pageTitles[visiblePage];
-    document.title = `${title} | SOW`;
+    document.title = `${title} | SOWCIAL`;
     main.current?.focus();
     window.scrollTo(0, 0);
   }, [redirectToLogin, returnPage, state.status, visiblePage]);

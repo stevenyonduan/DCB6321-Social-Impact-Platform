@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { ArrowUpRight, LogOut, Search, X } from 'lucide-react';
 import { SearchForm } from './SearchForm';
 import type { CommunityAccount } from './CommunityPost';
-import logo from '../assets/sow-logo.png';
+import logo from '../assets/sowcial/wordmark.svg';
 import { PageLink } from '../components/PageLink';
 import type { Page } from '../navigation';
 import { isAccountPage } from '../navigation';
@@ -24,14 +24,9 @@ export function Header({
         <PageLink
           page={account ? 'home' : 'landing'}
           className="brand"
-          aria-label={account ? 'SOW feed' : 'SOW home'}
+          aria-label={account ? 'SOWCIAL feed' : 'SOWCIAL home'}
         >
-          <img src={logo} alt="SOW" width="64" height="64" />
-          <span>
-            Making Service
-            <br />
-            Social.
-          </span>
+          <img src={logo} alt="" width="1938" height="600" />
         </PageLink>
         {account && isAccountPage(page) && page !== 'search' && (
           <HeaderSearch key={page} account={account} onSearch={onSearch} />
@@ -49,7 +44,7 @@ export function Header({
                 Log in
               </PageLink>
               <PageLink page="signup" className="button primary">
-                Join SOW <ArrowUpRight aria-hidden="true" />
+                Join SOWCIAL <ArrowUpRight aria-hidden="true" />
               </PageLink>
             </>
           ) : isAccountPage(page) ? (
@@ -160,7 +155,7 @@ export function Footer() {
     <footer className="site-footer">
       <div>
         <span>
-          <strong>SOW</strong>{' '}
+          <strong>SOWCIAL</strong>{' '}
           <span className="footer-tag">Connect. Serve. Impact.</span>
         </span>
       </div>

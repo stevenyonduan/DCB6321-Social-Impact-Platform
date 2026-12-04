@@ -98,17 +98,11 @@ section[id] {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-shrink: 0;
 }
 .brand img {
-  width: 64px;
-  height: 64px;
-  object-fit: contain;
-}
-.brand > span {
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--muted);
+  width: 156px;
+  height: auto;
 }
 nav {
   display: flex;
@@ -246,15 +240,22 @@ nav {
   width: 43%;
   max-width: 440px;
 }
+.hero-wordmark {
+  display: block;
+  width: min(245px, 100%);
+  height: auto;
+}
 .hero-copy h1 {
-  font-size: 46px;
+  font-size: clamp(32px, 3.6vw, 46px);
   line-height: 1.15;
   letter-spacing: -2px;
   margin: 22px 0;
 }
 .hero-copy em {
+  display: block;
   font-style: normal;
   color: var(--green);
+  text-wrap: balance;
 }
 .hero-copy > p {
   font-size: 14px;
@@ -317,14 +318,12 @@ nav {
 }
 .cause-inner {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  gap: 40px;
-  padding-block: 38px;
+  gap: 24px;
+  padding-block: 46px;
 }
 .cause-inner h2 {
   font-size: 26px;
-  margin: 8px 0;
+  margin-bottom: 8px;
 }
 .cause-inner p {
   font-size: 13px;
@@ -332,19 +331,30 @@ nav {
   max-width: 420px;
 }
 .cause-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
 }
-.cause-list > span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.cause-list li {
+  overflow: hidden;
   border: 1px solid #d9e2cf;
   background: #fff;
-  border-radius: 30px;
-  padding: 9px 13px;
-  font-size: 12px;
+  border-radius: 12px;
+}
+.cause-list img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cause-list span {
+  display: block;
+  padding: 10px 12px;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
 }
 .invite-section {
   padding-block: 38px;
@@ -392,6 +402,27 @@ nav {
   width: 100%;
   max-width: 430px;
   box-shadow: 0 8px 26px #28442906;
+}
+.account-section-with-background {
+  --account-photo: url('./assets/sowcial/account-background.webp');
+  min-height: 720px;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding-inline: max(24px, calc((100% - 1120px) / 2));
+  background-image:
+    linear-gradient(90deg, transparent 42%, #fff8e859 72%, #fff8e88c),
+    var(--account-photo);
+  background-position:
+    center,
+    center top;
+  /* Size the photo by width so taller forms do not change its crop. */
+  background-size:
+    100% 100%,
+    max(100%, 1040px) auto;
+  background-repeat: no-repeat;
+}
+.account-section-with-background .account-card {
+  box-shadow: 0 12px 40px #18271629;
 }
 .account-switch {
   display: flex;
@@ -1892,8 +1923,7 @@ input::placeholder {
     padding-inline: 12px;
   }
   .header-inner:has(.account-nav-links) .brand img {
-    width: 42px;
-    height: 42px;
+    width: clamp(60px, 20vw, 96px);
   }
   .header-inner:has(.account-nav-links) nav {
     gap: 8px;
@@ -1962,10 +1992,8 @@ input::placeholder {
     gap: 16px;
   }
   .brand img {
-    width: 54px;
-    height: 54px;
+    width: clamp(88px, 26vw, 130px);
   }
-  .brand > span,
   .section-link {
     display: none;
   }
@@ -1990,7 +2018,7 @@ input::placeholder {
     max-width: none;
   }
   .hero-copy h1 {
-    font-size: 42px;
+    font-size: clamp(32px, 7vw, 42px);
   }
   .hero-copy > p {
     max-width: 440px;
@@ -2026,9 +2054,12 @@ input::placeholder {
     gap: 26px;
   }
   .cause-inner {
-    grid-template-columns: 1fr;
     padding-block: 30px;
     gap: 22px;
+  }
+  .cause-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
   .invite-section {
     align-items: flex-start;
@@ -2047,6 +2078,20 @@ input::placeholder {
   }
   .account-card {
     padding: 26px 24px;
+  }
+  .account-section-with-background {
+    min-height: 600px;
+    justify-content: center;
+    padding-top: clamp(150px, 35vw, 210px);
+    background-image:
+      linear-gradient(180deg, transparent 125px, var(--cream) 285px),
+      var(--account-photo);
+    background-position:
+      center,
+      center top;
+    background-size:
+      100% 100%,
+      100% auto;
   }
   .welcome-inner {
     padding-block: 28px;

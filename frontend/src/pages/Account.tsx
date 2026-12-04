@@ -94,7 +94,7 @@ export function Account({
     );
 
   return (
-    <section className="account-section">
+    <section className="account-section account-section-with-background">
       <div className="account-card">
         <nav className="account-switch" aria-label="Account access">
           <PageLink page="login" aria-current={!signup ? 'page' : undefined}>
@@ -107,8 +107,8 @@ export function Account({
         <h1>{signup ? 'Find your people.' : 'Welcome back.'}</h1>
         <p className="account-subtitle">
           {signup
-            ? 'Join a community that turns caring into action.'
-            : 'Your next good thing is waiting.'}
+            ? 'Become a Community Collaborator and serve alongside people who share your purpose.'
+            : 'Connect with your community and keep making a difference together.'}
         </p>
         <form onSubmit={submit} aria-busy={pending}>
           {signup && (
@@ -206,7 +206,7 @@ export function Account({
           </p>
         )}
         <p className="account-alternative">
-          {signup ? 'Already part of the community?' : 'New to SOW?'}{' '}
+          {signup ? 'Already part of the community?' : 'New to SOWCIAL?'}{' '}
           <PageLink page={signup ? 'login' : 'signup'} className="text-link">
             {signup ? 'Log in instead' : 'Join the community'}
           </PageLink>

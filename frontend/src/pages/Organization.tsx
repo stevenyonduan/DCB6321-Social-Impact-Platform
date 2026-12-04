@@ -421,7 +421,7 @@ export function OrganizationPage({
                 <span className="profile-empty">No website listed.</span>
               )}
             </dd>
-            <dt>On SOW since</dt>
+            <dt>On SOWCIAL since</dt>
             <dd>
               <time dateTime={profile.createdAt}>
                 {monthAndYear.format(new Date(profile.createdAt))}
