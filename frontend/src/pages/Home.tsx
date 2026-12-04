@@ -16,7 +16,7 @@ export function Home({ account }: { account: CommunityAccount }) {
           <div>
             <span className="eyebrow">YOUR COMMUNITY STARTS HERE</span>
             <h1>Hi, {account.profile.firstName}. Let’s do some good.</h1>
-            <p>A small step today can make a difference close to home.</p>
+            <p>Connect with your community and find ways to serve together.</p>
           </div>
           <span className="location">
             <MapPin aria-hidden="true" />

@@ -495,7 +495,7 @@ describe('organization profile', () => {
         .mockResolvedValueOnce(json(organization));
       render(<App />);
       await userEvent.click(
-        await screen.findByRole('link', { name: 'SOW feed' }),
+        await screen.findByRole('link', { name: 'SOWCIAL feed' }),
       );
       expect(window.location.pathname).toBe('/home');
       expect(
@@ -1930,10 +1930,39 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it('shows six cause photos and shares the account background across login and signup', async () => {
+  render(<App />);
+
+  expect(
+    await screen.findByRole('heading', {
+      name: 'A Social Platform. A Catalyst for Community Impact',
+    }),
+  ).toBeTruthy();
+  const causes = screen.getByRole('heading', { name: 'Find your cause.' });
+  const causeSection = causes.closest('section')!;
+  expect(within(causeSection).getAllByRole('img')).toHaveLength(6);
+
+  await userEvent.click(screen.getByRole('link', { name: 'Log in' }));
+  expect(
+    (await screen.findByLabelText('Email address')).closest(
+      '.account-section-with-background',
+    ),
+  ).toBeTruthy();
+
+  await userEvent.click(screen.getByRole('link', { name: 'Sign up' }));
+  expect(
+    (await screen.findByLabelText('First name')).closest(
+      '.account-section-with-background',
+    ),
+  ).toBeTruthy();
+});
+
 describe('backend account integration', () => {
   it('returns from pending verification to a fresh signup form when correcting details', async () => {
     render(<App />);
-    await userEvent.click(screen.getAllByRole('link', { name: 'Join SOW' })[0]);
+    await userEvent.click(
+      screen.getAllByRole('link', { name: 'Join SOWCIAL' })[0],
+    );
     const user = await fill('signup');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
     await screen.findByRole('heading', { name: 'Verify your email' });
@@ -2044,7 +2073,9 @@ describe('backend account integration', () => {
       .mockResolvedValueOnce(json({ status: 'VERIFICATION_REQUIRED' }, 202))
       .mockResolvedValueOnce(json({}, 404));
     const view = render(<App />);
-    await userEvent.click(screen.getAllByRole('link', { name: 'Join SOW' })[0]);
+    await userEvent.click(
+      screen.getAllByRole('link', { name: 'Join SOWCIAL' })[0],
+    );
     const user = await fill('signup');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
     await screen.findByRole('heading', { name: 'Verify your email' });
@@ -2149,7 +2180,7 @@ describe('backend account integration', () => {
     await screen.findByRole('heading', { name: 'Welcome back.' });
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
     expect(fetch).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('link', { name: 'SOW home' }));
+    await userEvent.click(screen.getByRole('link', { name: 'SOWCIAL home' }));
     expect(window.location.pathname).toBe('/');
   });
 
@@ -4052,7 +4083,7 @@ describe('profile page', () => {
     ).toBe('page');
     await userEvent.click(nav.getByRole('link', { name: 'Profile' }));
     expect(window.location.pathname).toBe('/profile');
-    expect(document.title).toBe('Profile | SOW');
+    expect(document.title).toBe('Profile | SOWCIAL');
     expect(
       nav.getByRole('link', { name: 'Profile' }).getAttribute('aria-current'),
     ).toBe('page');

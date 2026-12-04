@@ -5,12 +5,49 @@ import {
   Compass,
   Users,
   Heart,
-  Leaf,
-  Utensils,
-  BookOpen,
 } from 'lucide-react';
 import { PageLink } from '../components/PageLink';
-import hero from '../assets/volunteers-donations.jpg';
+import wordmark from '../assets/sowcial/wordmark.svg';
+import hero from '../assets/sowcial/hero.webp';
+import seniorSupport from '../assets/sowcial/senior-support.webp';
+import hungerRelief from '../assets/sowcial/hunger-relief.webp';
+import youthEducation from '../assets/sowcial/youth-education.webp';
+import environment from '../assets/sowcial/environment.webp';
+import housing from '../assets/sowcial/housing.webp';
+import animalWelfare from '../assets/sowcial/animal-welfare.webp';
+
+const causes = [
+  {
+    name: 'Senior Support',
+    photo: seniorSupport,
+    alt: 'Volunteers offering supplies to an older man using a wheelchair',
+  },
+  {
+    name: 'Hunger Relief',
+    photo: hungerRelief,
+    alt: 'Food bank volunteers carrying boxes of food',
+  },
+  {
+    name: 'Youth & Education',
+    photo: youthEducation,
+    alt: 'An adult reading with children',
+  },
+  {
+    name: 'Environment',
+    photo: environment,
+    alt: 'Volunteers picking up litter in a grassy field',
+  },
+  {
+    name: 'Housing',
+    photo: housing,
+    alt: 'A volunteer crew assembling a wooden house frame',
+  },
+  {
+    name: 'Animal Welfare',
+    photo: animalWelfare,
+    alt: 'A shelter volunteer feeding dogs',
+  },
+];
 
 export function Landing() {
   return (
@@ -19,93 +56,93 @@ export function Landing() {
         <img
           className="hero-photo"
           src={hero}
-          alt="Volunteers sharing water and supplies with their neighbors outdoors"
+          alt="Volunteers working together to sort donations at a community center"
+          width="1600"
+          height="1067"
           fetchPriority="high"
         />
         <div className="hero-inner">
           <div className="hero-copy">
-            <div className="eyebrow">
-              CONNECT <span>•</span> SERVE <span>•</span> IMPACT
-            </div>
+            <img
+              className="hero-wordmark"
+              src={wordmark}
+              alt="SOWCIAL"
+              width="1938"
+              height="600"
+            />
             <h1>
-              Good things
-              <br />
-              happen <em>together.</em>
+              A Social Platform. <em>A Catalyst for Community Impact</em>
             </h1>
             <p>
-              Find a cause you care about. Meet people who care, too. Make a
-              difference in your community, one shared experience at a time.
+              Everyone has something to give. Meet people who care about the
+              same causes and serve together to make a difference close to home.
             </p>
             <div className="hero-actions">
               <PageLink page="signup" className="button primary">
-                Join SOW <ArrowRight aria-hidden="true" />
+                Join SOWCIAL <ArrowRight aria-hidden="true" />
               </PageLink>
               <a href="#how-it-works" className="text-link">
                 See how it works <ArrowDown aria-hidden="true" />
               </a>
             </div>
             <div className="hero-note">
-              <MapPin aria-hidden="true" /> A little closer to your community.
-              Starting in Atlanta.
+              <MapPin aria-hidden="true" /> Starting in Atlanta.
             </div>
           </div>
         </div>
       </section>
       <section id="how-it-works" className="how-section content-width">
         <div className="section-heading">
-          <span className="eyebrow">SMALL STEPS. SHARED PURPOSE.</span>
-          <h2>Your time can mean so much.</h2>
+          <h2>Connect. Serve. Impact.</h2>
         </div>
         <div className="steps">
           <article>
             <Compass aria-hidden="true" />
             <h3>Connect with a cause.</h3>
-            <p>
-              Discover local opportunities and organizations that speak to you.
-            </p>
+            <p>Get to know people who care about the same things you do.</p>
           </article>
           <article>
             <Users aria-hidden="true" />
             <h3>Serve with others.</h3>
             <p>
-              Turn a shared interest into a shared experience. Show up together.
+              Bring your time and skills to the work your community cares about.
             </p>
           </article>
           <article>
             <Heart aria-hidden="true" />
-            <h3>Create an impact.</h3>
-            <p>See how the time you give helps your community grow stronger.</p>
+            <h3>Make an impact.</h3>
+            <p>Small acts of service add up when people work together.</p>
           </article>
         </div>
       </section>
       <section id="find-your-cause" className="cause-section">
         <div className="content-width cause-inner">
           <div>
-            <span className="eyebrow">THERE’S A PLACE FOR YOU HERE.</span>
-            <h2>Find what moves you.</h2>
+            <h2>Find your cause.</h2>
             <p>
               However you choose to give back, start with something you care
               about.
             </p>
           </div>
-          <div className="cause-list">
-            <span>
-              <Leaf aria-hidden="true" />
-              The environment
-            </span>
-            <span>
-              <Utensils aria-hidden="true" />
-              Food & community
-            </span>
-            <span>
-              <BookOpen aria-hidden="true" />
-              Learning & mentorship
-            </span>
-          </div>
+          <ul className="cause-list">
+            {causes.map(({ name, photo, alt }) => (
+              <li key={name}>
+                <img
+                  src={photo}
+                  alt={alt}
+                  width="800"
+                  height="533"
+                  loading="lazy"
+                  decoding="async"
+                />
+                <span>{name}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
       <section className="invite-section content-width">
-        <h2>Make room for a little good.</h2>
+        <h2>Become a Community Collaborator.</h2>
         <PageLink page="signup" className="button primary">
           Join the community <ArrowRight aria-hidden="true" />
         </PageLink>
