@@ -157,6 +157,11 @@ Confirmed identities must survive provisioning outages. Legacy application accou
 NULL email_confirmed_at alone does not establish deletion eligibility. Deletion scope, dependent
 records, concurrency, transaction safety and scheduling require separate approval and testing.
 
+SCRUM-30 now supplies [private unverified-account cleanup](UNVERIFIED_ACCOUNT_CLEANUP.md), with
+an additive migration, shared eligibility/preflight, bounded transactional deletion and local SQL
+tests. Hosted migration and Cron activation remain separate operator actions. It uses the identical
+approved rollout cutoff, preserves confirmed Auth-only accounts and never resets age on resend.
+
 ## References verified during implementation
 
 - [Auth REST contract](https://github.com/supabase/auth/blob/master/openapi.yaml): POST /verify and /resend support signup type; local logout scope.

@@ -197,3 +197,10 @@ Standalone claims or completed-event-linked claims require a UTC work date, 0.01
 text evidence. Self-review is prohibited; approval/denial is terminal. V012 is additive and manual,
 requires independent review and must precede serving hours requests. It has not been applied to
 live Supabase by this implementation. No frontend/profile changes, deployment or live SQL are included.
+
+## Unverified account cleanup (SCRUM-30)
+
+See [cleanup eligibility, V013, local tests and manual Cron rollout](backend/UNVERIFIED_ACCOUNT_CLEANUP.md).
+Private PostgreSQL maintenance expires eligible pending email/password identities after 168 elapsed
+hours using the approved SCRUM-31 rollout cutoff. Installation performs no deletion or scheduling;
+hosted migration and hourly activation require separate developer review and authorization.
