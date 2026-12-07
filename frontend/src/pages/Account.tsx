@@ -104,12 +104,20 @@ export function Account({
             Sign up
           </PageLink>
         </nav>
-        <h1>{signup ? 'Find your people.' : 'Welcome back.'}</h1>
-        <p className="account-subtitle">
-          {signup
-            ? 'Become a Community Collaborator and serve alongside people who share your purpose.'
-            : 'Connect with your community and keep making a difference together.'}
-        </p>
+        <div className="account-intro">
+          <h1>
+            {signup ? (
+              <>
+                <span className="wordmark-brown">Connect</span> +{' '}
+                <span className="wordmark-green">Serve</span> +{' '}
+                <span className="wordmark-purple">Impact</span>
+              </>
+            ) : (
+              'Welcome back.'
+            )}
+          </h1>
+          <p>Find your passion. Fuel your Purpose.</p>
+        </div>
         <form onSubmit={submit} aria-busy={pending}>
           {signup && (
             <div className="name-fields">

@@ -385,7 +385,7 @@ export default function App() {
           />
         )}
       </main>
-      <Footer />
+      <Footer showTagline={visiblePage !== 'landing'} />
     </NavigationContext>
   );
   return <OwnAvatarContext value={avatar}>{content}</OwnAvatarContext>;

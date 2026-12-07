@@ -21,24 +21,26 @@ export function Header({
   return (
     <header className="site-header">
       <div className="header-inner">
-        <PageLink
-          page={account ? 'home' : 'landing'}
-          className="brand"
-          aria-label={account ? 'SOWCIAL feed' : 'SOWCIAL home'}
-        >
-          <img src={logo} alt="" width="1938" height="600" />
-        </PageLink>
+        {page !== 'landing' && (
+          <PageLink
+            page={account ? 'home' : 'landing'}
+            className="brand"
+            aria-label={account ? 'SOWCIAL feed' : 'SOWCIAL home'}
+          >
+            <img src={logo} alt="" width="1938" height="600" />
+          </PageLink>
+        )}
         {account && isAccountPage(page) && page !== 'search' && (
           <HeaderSearch key={page} account={account} onSearch={onSearch} />
         )}
-        <nav aria-label="Main navigation">
+        <nav
+          aria-label="Main navigation"
+          className={page === 'landing' ? 'landing-nav' : undefined}
+        >
           {page === 'landing' ? (
             <>
               <a className="section-link" href="#how-it-works">
                 How it works
-              </a>
-              <a className="section-link" href="#find-your-cause">
-                Find your cause
               </a>
               <PageLink page="login" className="text-link">
                 Log in
@@ -150,13 +152,15 @@ function HeaderSearch({
   );
 }
 
-export function Footer() {
+export function Footer({ showTagline }: { showTagline: boolean }) {
   return (
     <footer className="site-footer">
       <div>
         <span>
-          <strong>SOWCIAL</strong>{' '}
-          <span className="footer-tag">Connect. Serve. Impact.</span>
+          <strong>SOWCIAL</strong>
+          {showTagline && (
+            <span className="footer-tag">Connect. Serve. Impact.</span>
+          )}
         </span>
       </div>
     </footer>
