@@ -2,52 +2,14 @@ import {
   ArrowRight,
   ArrowDown,
   MapPin,
-  Compass,
+  HandHeart,
+  Sprout,
   Users,
-  Heart,
 } from 'lucide-react';
 import { PageLink } from '../components/PageLink';
 import wordmark from '../assets/sowcial/wordmark.svg';
 import hero from '../assets/sowcial/hero.webp';
-import seniorSupport from '../assets/sowcial/senior-support.webp';
-import hungerRelief from '../assets/sowcial/hunger-relief.webp';
-import youthEducation from '../assets/sowcial/youth-education.webp';
-import environment from '../assets/sowcial/environment.webp';
-import housing from '../assets/sowcial/housing.webp';
-import animalWelfare from '../assets/sowcial/animal-welfare.webp';
-
-const causes = [
-  {
-    name: 'Senior Support',
-    photo: seniorSupport,
-    alt: 'Volunteers offering supplies to an older man using a wheelchair',
-  },
-  {
-    name: 'Hunger Relief',
-    photo: hungerRelief,
-    alt: 'Food bank volunteers carrying boxes of food',
-  },
-  {
-    name: 'Youth & Education',
-    photo: youthEducation,
-    alt: 'An adult reading with children',
-  },
-  {
-    name: 'Environment',
-    photo: environment,
-    alt: 'Volunteers picking up litter in a grassy field',
-  },
-  {
-    name: 'Housing',
-    photo: housing,
-    alt: 'A volunteer crew assembling a wooden house frame',
-  },
-  {
-    name: 'Animal Welfare',
-    photo: animalWelfare,
-    alt: 'A shelter volunteer feeding dogs',
-  },
-];
+import collaborators from '../assets/sowcial/community-collaborators.webp';
 
 export function Landing() {
   return (
@@ -78,9 +40,6 @@ export function Landing() {
               same causes and serve together to make a difference close to home.
             </p>
             <div className="hero-actions">
-              <PageLink page="signup" className="button primary">
-                Join SOWCIAL <ArrowRight aria-hidden="true" />
-              </PageLink>
               <a href="#how-it-works" className="text-link">
                 See how it works <ArrowDown aria-hidden="true" />
               </a>
@@ -91,53 +50,48 @@ export function Landing() {
           </div>
         </div>
       </section>
-      <section id="how-it-works" className="how-section content-width">
-        <div className="section-heading">
-          <h2>Connect. Serve. Impact.</h2>
-        </div>
-        <div className="steps">
-          <article>
-            <Compass aria-hidden="true" />
-            <h3>Connect with a cause.</h3>
-            <p>Get to know people who care about the same things you do.</p>
-          </article>
-          <article>
-            <Users aria-hidden="true" />
-            <h3>Serve with others.</h3>
-            <p>
-              Bring your time and skills to the work your community cares about.
-            </p>
-          </article>
-          <article>
-            <Heart aria-hidden="true" />
-            <h3>Make an impact.</h3>
-            <p>Small acts of service add up when people work together.</p>
-          </article>
-        </div>
-      </section>
-      <section id="find-your-cause" className="cause-section">
-        <div className="content-width cause-inner">
-          <div>
-            <h2>Find your cause.</h2>
-            <p>
-              However you choose to give back, start with something you care
-              about.
-            </p>
-          </div>
-          <ul className="cause-list">
-            {causes.map(({ name, photo, alt }) => (
-              <li key={name}>
-                <img
-                  src={photo}
-                  alt={alt}
-                  width="800"
-                  height="533"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <span>{name}</span>
-              </li>
-            ))}
+      <section
+        id="how-it-works"
+        className="collaboration-section"
+        aria-labelledby="collaboration-title"
+      >
+        <div className="content-width collaboration-inner">
+          <img
+            className="collaboration-wordmark"
+            src={wordmark}
+            alt="SOWCIAL"
+            width="1938"
+            height="600"
+          />
+          <p className="collaboration-subtitle">
+            The Social Platform for Community Collaboration &amp; Impact
+          </p>
+          <h2 id="collaboration-title">
+            Together, We <span className="wordmark-brown">SOW</span>{' '}
+            <em className="wordmark-purple">More.</em>
+          </h2>
+          <img
+            className="collaboration-photo"
+            src={collaborators}
+            alt="Illustration of volunteers from several generations gathered around boxes of donated food"
+            width="1755"
+            height="896"
+            loading="lazy"
+            decoding="async"
+          />
+          <ul className="collaboration-pillars" role="list">
+            <li className="wordmark-green">
+              <Users aria-hidden="true" />
+              <span>Connecting People.</span>
+            </li>
+            <li className="wordmark-purple">
+              <HandHeart aria-hidden="true" />
+              <span>Championing Causes.</span>
+            </li>
+            <li className="wordmark-brown">
+              <Sprout aria-hidden="true" />
+              <span>Cultivating Impact.</span>
+            </li>
           </ul>
         </div>
       </section>

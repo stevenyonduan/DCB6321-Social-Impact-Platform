@@ -1930,7 +1930,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it('shows six cause photos and shares the account background across login and signup', async () => {
+it('keeps the landing hero and shows the new collaboration section', async () => {
   render(<App />);
 
   expect(
@@ -1938,11 +1938,42 @@ it('shows six cause photos and shares the account background across login and si
       name: 'A Social Platform. A Catalyst for Community Impact',
     }),
   ).toBeTruthy();
-  const causes = screen.getByRole('heading', { name: 'Find your cause.' });
-  const causeSection = causes.closest('section')!;
-  expect(within(causeSection).getAllByRole('img')).toHaveLength(6);
+  const collaboration = screen.getByRole('region', {
+    name: 'Together, We SOW More.',
+  });
+  expect(
+    within(collaboration).getByRole('img', {
+      name: /volunteers from several generations/,
+    }),
+  ).toBeTruthy();
+  expect(within(collaboration).getAllByRole('listitem')).toHaveLength(3);
+  expect(
+    screen.getByRole('link', { name: 'See how it works' }).getAttribute('href'),
+  ).toBe('#how-it-works');
+  expect(
+    screen.queryByRole('heading', { name: 'Find your cause.' }),
+  ).toBeNull();
+  expect(
+    within(screen.getByRole('banner')).queryByRole('link', {
+      name: 'SOWCIAL home',
+    }),
+  ).toBeNull();
+  expect(
+    within(screen.getByRole('contentinfo')).queryByText(
+      'Connect. Serve. Impact.',
+    ),
+  ).toBeNull();
+});
 
-  await userEvent.click(screen.getByRole('link', { name: 'Log in' }));
+it('shares account branding across distinct login and signup headings', async () => {
+  render(<App />);
+
+  await userEvent.click(await screen.findByRole('link', { name: 'Log in' }));
+  expect(screen.getByRole('heading', { name: 'Welcome back.' })).toBeTruthy();
+  expect(
+    screen.getByText('Find your passion. Fuel your Purpose.'),
+  ).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'SOWCIAL home' })).toBeTruthy();
   expect(
     (await screen.findByLabelText('Email address')).closest(
       '.account-section-with-background',
@@ -1950,6 +1981,13 @@ it('shows six cause photos and shares the account background across login and si
   ).toBeTruthy();
 
   await userEvent.click(screen.getByRole('link', { name: 'Sign up' }));
+  expect(
+    screen.getByRole('heading', { name: 'Connect + Serve + Impact' }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText('Find your passion. Fuel your Purpose.'),
+  ).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'SOWCIAL home' })).toBeTruthy();
   expect(
     (await screen.findByLabelText('First name')).closest(
       '.account-section-with-background',
@@ -1960,9 +1998,7 @@ it('shows six cause photos and shares the account background across login and si
 describe('backend account integration', () => {
   it('returns from pending verification to a fresh signup form when correcting details', async () => {
     render(<App />);
-    await userEvent.click(
-      screen.getAllByRole('link', { name: 'Join SOWCIAL' })[0],
-    );
+    await userEvent.click(screen.getByRole('link', { name: 'Join SOWCIAL' }));
     const user = await fill('signup');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
     await screen.findByRole('heading', { name: 'Verify your email' });
@@ -1970,7 +2006,7 @@ describe('backend account integration', () => {
     await user.click(
       screen.getByRole('link', { name: 'Correct signup details' }),
     );
-    await screen.findByRole('heading', { name: 'Find your people.' });
+    await screen.findByRole('heading', { name: 'Connect + Serve + Impact' });
     expect(screen.getByLabelText('First name')).toBeDefined();
     expect(
       (screen.getByLabelText('Password', { exact: true }) as HTMLInputElement)
@@ -1995,7 +2031,7 @@ describe('backend account integration', () => {
     await userEvent.click(
       screen.getByRole('link', { name: 'Correct signup details' }),
     );
-    await screen.findByRole('heading', { name: 'Find your people.' });
+    await screen.findByRole('heading', { name: 'Connect + Serve + Impact' });
     expect(window.location.pathname).toBe('/signup');
     expect(new URLSearchParams(window.location.search).get('next')).toBe(
       target,
@@ -2073,9 +2109,7 @@ describe('backend account integration', () => {
       .mockResolvedValueOnce(json({ status: 'VERIFICATION_REQUIRED' }, 202))
       .mockResolvedValueOnce(json({}, 404));
     const view = render(<App />);
-    await userEvent.click(
-      screen.getAllByRole('link', { name: 'Join SOWCIAL' })[0],
-    );
+    await userEvent.click(screen.getByRole('link', { name: 'Join SOWCIAL' }));
     const user = await fill('signup');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
     await screen.findByRole('heading', { name: 'Verify your email' });

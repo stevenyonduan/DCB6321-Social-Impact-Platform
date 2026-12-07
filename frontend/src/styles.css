@@ -14,6 +14,9 @@
   --green: #176b32;
   --cream: #fff8e8;
   --purple: #702a8c;
+  --wordmark-green: #087000;
+  --wordmark-purple: #78009a;
+  --wordmark-brown: #783600;
   --muted: #5b665d;
   --border: #e3e8dd;
   line-height: 1.6;
@@ -109,6 +112,9 @@ nav {
   align-items: center;
   gap: 26px;
   font-size: 13px;
+}
+.landing-nav {
+  margin-inline-start: auto;
 }
 .account-nav-links {
   display: flex;
@@ -281,87 +287,82 @@ nav {
 .hero-note svg {
   width: 14px;
 }
-.how-section {
-  padding-block: 52px;
+.wordmark-green {
+  color: var(--wordmark-green);
 }
-.section-heading {
+.wordmark-purple {
+  color: var(--wordmark-purple);
+}
+.wordmark-brown {
+  color: var(--wordmark-brown);
+}
+.collaboration-section {
+  background: white;
+  padding-block: clamp(36px, 6vw, 68px);
   text-align: center;
 }
-.section-heading h2 {
-  font-size: 28px;
-  letter-spacing: -0.7px;
-  margin-top: 9px;
+.collaboration-inner {
+  max-width: 960px;
 }
-.steps {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 40px;
-  margin-top: 36px;
+.collaboration-wordmark {
+  display: block;
+  width: clamp(176px, 32vw, 300px);
+  height: auto;
+  margin-inline: auto;
 }
-.steps article > svg {
-  color: var(--green);
-  width: 28px;
-  height: 28px;
-  stroke-width: 1.6;
-  margin-bottom: 12px;
+.collaboration-subtitle {
+  color: var(--wordmark-green);
+  font-size: clamp(15px, 2.3vw, 21px);
+  font-weight: 600;
+  max-width: 34ch;
+  margin: 12px auto 0;
 }
-.steps h3 {
-  font-size: 16px;
-  margin-bottom: 8px;
+.collaboration-inner h2 {
+  color: var(--wordmark-green);
+  font-size: clamp(28px, 5vw, 54px);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  margin-block: 12px 24px;
 }
-.steps p {
-  font-size: 13px;
-  color: var(--muted);
-}
-.cause-section {
-  background: #f1f4ea;
-}
-.cause-inner {
-  display: grid;
-  gap: 24px;
-  padding-block: 46px;
-}
-.cause-inner h2 {
-  font-size: 26px;
-  margin-bottom: 8px;
-}
-.cause-inner p {
-  font-size: 13px;
-  color: var(--muted);
-  max-width: 420px;
-}
-.cause-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.cause-list li {
-  overflow: hidden;
-  border: 1px solid #d9e2cf;
-  background: #fff;
-  border-radius: 12px;
-}
-.cause-list img {
+.collaboration-photo {
   display: block;
   width: 100%;
   height: auto;
+  border-radius: 14px;
 }
-.cause-list span {
-  display: block;
-  padding: 10px 12px;
-  color: var(--green);
-  font-size: 14px;
+.collaboration-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  padding: 0;
+  margin: clamp(20px, 4vw, 38px) 0 0;
+}
+.collaboration-pillars li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  padding-inline: 3px;
+  font-size: clamp(12px, 2vw, 20px);
   font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.collaboration-pillars li + li {
+  border-inline-start: 1px solid #e4bb56;
+}
+.collaboration-pillars svg {
+  width: clamp(25px, 4.5vw, 42px);
+  height: auto;
 }
 .invite-section {
   padding-block: 38px;
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
   align-items: center;
-  gap: 24px;
+  gap: 18px;
+  text-align: center;
 }
 .invite-section h2 {
   font-size: 24px;
@@ -449,6 +450,21 @@ nav {
 .account-card h1 {
   font-size: 27px;
   letter-spacing: -0.8px;
+}
+.account-intro {
+  --account-heading-size: clamp(21px, 6vw, 27px);
+  text-align: center;
+  margin-bottom: 23px;
+}
+.account-intro h1 {
+  font-size: var(--account-heading-size);
+  line-height: 1.25;
+}
+.account-intro p {
+  color: #111;
+  font-size: calc(var(--account-heading-size) * 0.75);
+  line-height: 1.4;
+  margin-top: 8px;
 }
 .account-subtitle {
   font-size: 12px;
@@ -2043,27 +2059,7 @@ input::placeholder {
   .hero-note {
     margin-top: 24px;
   }
-  .how-section {
-    padding-block: 36px;
-  }
-  .section-heading h2 {
-    font-size: 24px;
-  }
-  .steps {
-    grid-template-columns: 1fr;
-    gap: 26px;
-  }
-  .cause-inner {
-    padding-block: 30px;
-    gap: 22px;
-  }
-  .cause-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
   .invite-section {
-    align-items: flex-start;
-    flex-direction: column;
     padding-block: 30px;
   }
   .invite-section h2 {
